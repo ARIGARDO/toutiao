@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: 语法检查与导入校验
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 编译检查
+        run: python -m compileall -q config crud models routers schemas utils main.py
+
+      - name: 应用导入校验
+        env:
+          DB_HOST: localhost
+          DB_PORT: "3306"
+          DB_USER: root
+          DB_PASSWORD: test
+          DB_NAME: news_app
+          APP_DEBUG: "False"
+        run: python -c "import main; print('app import ok')"
