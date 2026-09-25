@@ -1,0 +1,19 @@
+# ============================================
+# 运行时依赖（生产环境）
+# 生成方式：pip freeze | 手工裁剪
+# 安装方式：pip install -r requirements.txt
+# ============================================
+fastapi==0.141.1
+uvicorn==0.53.0
+SQLAlchemy==2.1.0rc2
+aiomysql==0.3.2
+PyMySQL==1.2.3
+pydantic==2.13.5
+pydantic_core==2.46.5
+passlib==1.7.4
+bcrypt==4.3.0
+python-dotenv==1.2.3
+greenlet==3.5.6
+anyio==4.15.1
+starlette==1.6.0
+typing_extensions==4.16.0
