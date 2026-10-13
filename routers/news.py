@@ -10,7 +10,7 @@ from fastapi import APIRouter,Query,Depends,HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
-from crud import news
+from crud import news, news_cache
 from config.db_conf import get_db
 
 # 创建 APIRouter 实例
@@ -26,7 +26,7 @@ router = APIRouter(prefix="/api/news", tags=["news"])
 @router.get("/categories")
 async def get_categories(skip: int = 0, limit: int = 100, db: AsyncSession = Depends(get_db)):
     # 先获取数据库里面新闻分类数据,定义模型类，封装查询数据的方法
-    categories = await news.get_categories(db,skip=skip, limit=limit)
+    categories = await news_cache.get_categories(db,skip=skip, limit=limit)
 
     return {
         "code": 200,
@@ -42,7 +42,7 @@ async def get_news_list(
         db: AsyncSession = Depends(get_db),
 ):
     offset = (page - 1) * page_size
-    news_list = await news.get_news_list(db,category_iD,offset,page_size)
+    news_list = await news_cache.get_news_list(db,category_iD,offset,page_size)
     total_count = await news.get_news_count(db,category_iD)
     has_more = (offset + len(news_list)) < total_count
     return {

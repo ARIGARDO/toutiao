@@ -7,11 +7,12 @@ author:Arigardo
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fastapi import HTTPException
 from models.users import User, UserToken
-from schemas.users import UserRequest
+from schemas.users import UserRequest, UserUpdateRequest, UserChangePasswordRequest
 from utils import security
 
 # 根据用户名查询数据库
@@ -71,6 +72,36 @@ async def get_user_by_token(db: AsyncSession, token: str):
     result = await db.execute(query)
     return result.scalar_one_or_none()
 
+# 更新用户信息
+async def update_user(db: AsyncSession, username:str, user_data: UserUpdateRequest):
+    query = update(User).where(User.username==username).values(**user_data.model_dump(
+        exclude_unset=True,
+        exclude_none=True,
+    ))
+    result = await db.execute(query)
+    await db.commit()
 
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail="用户不存在")
 
+    updated_user = await get_user_by_username(db, username)
+    return updated_user
 
+# 修改密码：验证旧密码，新密码加密，修改密码
+async def change_password(
+        db: AsyncSession,
+        user: User,
+        old_password: str,
+        new_password: str,
+):
+    if not security.verify_password(old_password, user.password):
+        return False
+
+    hashed_new_pwd = security.get_hash_password(new_password)
+    user.password = hashed_new_pwd
+    # 作用：由 SQLAlchemy接管这个 User 对象，确保可以 commit
+    # 规避 session 过期或关闭导致的不能提交的问题
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return True
