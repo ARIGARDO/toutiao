@@ -1,103 +1,44 @@
-# toutiao_backend
+# 新闻资讯项目
 
-基于 **FastAPI + SQLAlchemy 2.0（异步）+ MySQL** 的资讯类后端服务，提供用户认证与新闻内容读写能力。
+Vue 前端位于 [`xwzx-news`](xwzx-news)，FastAPI 后端位于 [`toutiao_backend`](toutiao_backend)。本地 MySQL 和 Redis 由 `compose.local.yaml` 启动。
 
-## 技术栈
+## 本地启动
 
-| 组件 | 版本 | 说明 |
-| --- | --- | --- |
-| Python | 3.12 | 运行环境 |
-| FastAPI | 0.141.1 | Web 框架，自动生成 OpenAPI 文档 |
-| SQLAlchemy | 2.1.0rc2 | ORM，使用 `asyncio` 扩展 |
-| aiomysql | 0.3.2 | MySQL 异步驱动 |
-| Pydantic | 2.13.5 | 数据校验与序列化 |
-| Passlib + bcrypt | — | 密码哈希 |
-| Uvicorn | 0.53.0 | ASGI 服务器 |
-
-## 目录结构
-
-```
-toutiao_backend/
-├── main.py                     # 应用入口：注册异常处理器、CORS、挂载路由
-├── config/
-│   └── db_conf.py              # 数据库引擎、会话工厂、get_db 依赖项
-├── models/                     # ORM 模型（数据表映射）
-│   ├── users.py                # User / UserToken
-│   └── news.py                 # Category / News
-├── schemas/                    # Pydantic 数据契约（请求 / 响应模型）
-│   └── users.py
-├── crud/                       # 数据访问层，封装数据库操作
-│   ├── users.py
-│   └── news.py
-├── routers/                    # 路由层（接口定义）
-│   ├── users.py                # /api/user
-│   └── news.py                 # /api/news
-├── utils/                      # 通用工具
-│   ├── security.py             # 密码哈希与校验
-│   ├── auth.py                 # Token → 当前用户依赖项
-│   ├── response.py             # 统一响应封装
-│   ├── exception.py            # 各类异常处理器实现
-│   └── exception_handlers.py   # 全局异常处理器注册
-├── test_main.http              # 接口调试样例（JetBrains HTTP Client）
-├── requirements.txt            # 生产依赖清单
-├── .env.example                # 环境变量模板
-└── .gitignore
-```
-
-分层约定：`routers` 只负责参数校验与响应组装，不直接写 SQL；数据库操作一律下沉到 `crud`；表结构定义集中在 `models`。
-
-## 快速开始
-
-### 1. 准备环境
-
-```bash
-python -m venv .venv
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
-
-pip install -r requirements.txt
-```
-
-### 2. 配置数据库
-
-复制环境变量模板并填入真实值：
+需要 Docker Compose、Python 3.12 和 Node.js 22（22.12 或更新版本）。在项目根目录执行：
 
 ```bash
 cp .env.example .env
+# 编辑 .env，为 MySQL 管理员和应用账号设置各自的密码
+docker compose -p toutiao-local -f compose.local.yaml up -d
 ```
 
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `DB_HOST` | `localhost` | 数据库主机 |
-| `DB_PORT` | `3306` | 数据库端口 |
-| `DB_USER` | `root` | 数据库账号 |
-| `DB_PASSWORD` | 空 | 数据库密码 |
-| `DB_NAME` | `news_app` | 数据库名 |
-| `DB_CHARSET` | `utf8mb4` | 字符集 |
-| `APP_DEBUG` | `True` | 是否输出 SQL 日志，生产环境务必设为 `False` |
-| `APP_HOST` | `0.0.0.0` | 监听地址 |
-| `APP_PORT` | `8000` | 监听端口 |
-
-> `.env` 已被 `.gitignore` 忽略，切勿提交真实凭据到仓库。
-
-创建数据库：
-
-```sql
-CREATE DATABASE news_app DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
-```
-
-数据表由 ORM 模型定义，可通过 `models.users.Base.metadata.create_all` / `models.news.Base.metadata.create_all` 生成。
-
-### 3. 启动服务
+在根目录开一个终端启动后端。把后端 `.env` 中的 `DB_USER` 改为 `toutiao`，将 `DB_PASSWORD` 填成根目录 `.env` 中的 `MYSQL_PASSWORD`。
 
 ```bash
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+cd toutiao_backend
+cp .env.example .env
+# 修改 DB_USER 和 DB_PASSWORD
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+# 等待 MySQL 就绪后运行
+python init_db.py
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
-- 交互式接口文档：http://127.0.0.1:8000/docs
-- 备用文档：http://127.0.0.1:8000/redoc
+另开终端，在项目根目录启动前端：
+
+```bash
+cd xwzx-news
+npm ci
+npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+前端地址为 <http://127.0.0.1:5173>，接口文档为 <http://127.0.0.1:8000/docs>。
+
+`init_db.py` 创建空表。若有现成的新闻 SQL，应按该 SQL 的表结构和导入要求初始化数据库。`.runtime/` 存放本地数据库文件、备份和日志。
+
+AI 问答可在本地 `xwzx-news/.env.local` 中通过 `VITE_DASHSCOPE_API_KEY` 配置。Vite 会把这个值发给浏览器，仅用于个人本地开发。
 
 ## 接口一览
 
@@ -153,14 +94,6 @@ token 有效期 7 天，存储于 `user_token` 表，过期后需重新登录。
 - 新增接口需同步更新 `test_main.http` 与本文档的接口清单。
 - 数据库操作必须写在 `crud` 层，路由层不直接构造 SQL。
 
-## 待办
-
-- [ ] 实现 `PUT /api/user/update` 更新用户资料（当前已注释占位）
-- [ ] 新闻管理后台接口（新增 / 编辑 / 删除）
-- [ ] 接入 Alembic 做数据库版本迁移
-- [ ] 补充 pytest 单元测试
-- [ ] 生产环境接入 Gunicorn / Docker 部署配置
-
 ## 许可
 
-[MIT License](./LICENSE)
+[MIT License](LICENSE)

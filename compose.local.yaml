@@ -1,0 +1,18 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the project .env}
+      MYSQL_DATABASE: news_app
+      MYSQL_USER: toutiao
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in the project .env}
+    ports:
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - ./.runtime/mysql:/var/lib/mysql
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - ./.runtime/redis:/data

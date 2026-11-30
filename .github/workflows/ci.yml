@@ -7,9 +7,12 @@ on:
     branches: [main]
 
 jobs:
-  build:
-    name: 语法检查与导入校验
+  backend:
+    name: 后端语法检查与导入校验
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: toutiao_backend
 
     steps:
       - name: 检出代码
@@ -20,6 +23,7 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: toutiao_backend/requirements.txt
 
       - name: 安装依赖
         run: |
@@ -27,7 +31,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: 编译检查
-        run: python -m compileall -q config crud models routers schemas utils main.py
+        run: python -m compileall -q cache config crud models routers schemas utils main.py init_db.py
 
       - name: 应用导入校验
         env:
@@ -38,3 +42,20 @@ jobs:
           DB_NAME: news_app
           APP_DEBUG: "False"
         run: python -c "import main; print('app import ok')"
+
+  frontend:
+    name: 前端构建
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: xwzx-news
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: xwzx-news/package-lock.json
+      - run: npm ci
+      - run: npm run build
