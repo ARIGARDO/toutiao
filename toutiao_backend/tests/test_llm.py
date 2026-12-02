@@ -214,6 +214,24 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.code,'timeout')
         self.assertEqual(factory.active,0)
 
+    async def test_cancel_generate_closes_clients_without_retry(self):
+        async def slow():
+            await asyncio.sleep(10)
+        factory=Factory(FakeModel(action=slow))
+        task=asyncio.create_task(manager(factory).generate(MESSAGES))
+        await asyncio.sleep(0.01); task.cancel()
+        with self.assertRaises(asyncio.CancelledError): await task
+        self.assertEqual(factory.active,0); self.assertEqual(factory.calls,1)
+
+    async def test_error_logs_do_not_echo_provider_body_or_prompt(self):
+        factory=Factory(FakeModel(Failure(401)))
+        with self.assertLogs('services.llm',level='WARNING') as logs:
+            with self.assertRaises(LLMError) as caught:
+                await manager(factory).generate(MESSAGES)
+        self.assertNotIn('secret-and-private-body',str(caught.exception))
+        self.assertNotIn('secret-and-private-body',' '.join(logs.output))
+        self.assertNotIn(MESSAGES[0]['content'],' '.join(logs.output))
+
     async def test_concurrent_calls_keep_request_identity(self):
         factory=Factory(); service=manager(factory)
         values=await asyncio.gather(*(service.generate(MESSAGES) for _ in range(8)))
