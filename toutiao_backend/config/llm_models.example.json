@@ -1,0 +1,23 @@
+{
+  "default_model": "example-model",
+  "models": [
+    {
+      "id": "example-model",
+      "label": "Replace with verified model",
+      "protocol": "openai",
+      "model": "replace-with-provider-model-id",
+      "base_url": "https://provider.example/v1",
+      "api_key_env": "MODEL_API_KEY",
+      "max_output_tokens": 1024,
+      "capabilities": {
+        "streaming": false,
+        "structured_output": false,
+        "tools": false,
+        "context_window": null,
+        "structured_method": null,
+        "token_counter": "unknown",
+        "source": "Unverified example; enable capabilities only after provider verification"
+      }
+    }
+  ]
+}

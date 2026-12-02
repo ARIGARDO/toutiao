@@ -24,3 +24,7 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+
+# Local S01 evidence and private model configuration
+/docs/
+/toutiao_backend/config/llm_models.local.json
