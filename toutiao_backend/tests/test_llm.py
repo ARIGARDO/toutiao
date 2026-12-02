@@ -103,6 +103,24 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(caught.exception.code, 'invalid_model')
         self.assertEqual(factory.calls, 0)
 
+    async def test_message_size_boundaries(self):
+        service=manager(Factory())
+        self.assertEqual((await service.generate(MESSAGES*100)).text,'回复')
+        self.assertEqual((await service.generate([{'role':'user','content':'中'*1000000}])).text,'回复')
+        for messages in [[{'role':'user','content':'x'*1000001}],
+                         [{'role':'user','content':'x'*500001}]*2]:
+            with self.assertRaises(LLMError) as caught:
+                await service.generate(messages)
+            self.assertEqual(caught.exception.code,'invalid_input')
+
+    async def test_empty_stream_has_no_success_terminal(self):
+        fake=FakeModel(chunks=[]); factory=Factory(fake); received=[]
+        with self.assertRaises(LLMError) as caught:
+            async for chunk in manager(factory).stream(MESSAGES): received.append(chunk)
+        self.assertEqual(caught.exception.code,'invalid_response')
+        self.assertEqual(factory.calls,1); self.assertEqual(received,[])
+        self.assertTrue(fake.stream_closed); self.assertEqual(factory.active,0)
+
     async def test_safe_retries_and_errors(self):
         for status, expected, attempts in [(429,'rate_limit',3),(503,'unavailable',3),
                                            (401,'authentication',1),(400,'invalid_request',1)]:

@@ -123,3 +123,9 @@ python scripts/llm_smoke.py --live --mode stream
 `contextlib.aclosing` 或 `finally: await stream.aclose()` 关闭迭代器。
 总预算包含消费暂停时间，在下一次拉取时检查，不取消消费方自身任务。
 本地证据位于不提交的 `docs/`；私有模型配置也已忽略。
+
+
+S01 合成兼容性冒烟使用 Qdrant Server/client `1.20.0`；可对一次性本地服务执行
+`python scripts/qdrant_smoke.py --url http://127.0.0.1:16333`。
+脚本创建随机命名的测试 Collection，验证原生全文 BM25、多语言中文、RRF、
+日期过滤及区间边界，然后删除测试 Collection；不导入真实新闻、不创建业务索引。
