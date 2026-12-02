@@ -193,6 +193,27 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         stream=manager(factory).stream(MESSAGES); await anext(stream); await stream.aclose()
         self.assertTrue(fake.stream_closed); self.assertEqual(factory.active,0)
 
+    async def test_consumer_pause_does_not_cancel_consumer(self):
+        factory=Factory(FakeModel(chunks=['first','second']))
+        stream=manager(factory,total_timeout=0.01).stream(MESSAGES)
+        await anext(stream)
+        await asyncio.sleep(0.03)  # Must not receive a leaked timer cancellation.
+        with self.assertRaises(LLMError) as caught:
+            await anext(stream)
+        self.assertEqual(caught.exception.code,'timeout')
+        self.assertEqual(factory.active,0)
+
+    async def test_stream_pulls_from_different_tasks(self):
+        factory=Factory(FakeModel(chunks=['first','second']))
+        stream=manager(factory,total_timeout=0.02).stream(MESSAGES)
+        first=await asyncio.create_task(anext(stream))
+        self.assertEqual(first.text,'first')
+        await asyncio.sleep(0.03)
+        with self.assertRaises(LLMError) as caught:
+            await asyncio.create_task(anext(stream))
+        self.assertEqual(caught.exception.code,'timeout')
+        self.assertEqual(factory.active,0)
+
     async def test_concurrent_calls_keep_request_identity(self):
         factory=Factory(); service=manager(factory)
         values=await asyncio.gather(*(service.generate(MESSAGES) for _ in range(8)))

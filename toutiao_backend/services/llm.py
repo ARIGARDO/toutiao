@@ -82,12 +82,10 @@ async def official_model(config: ModelConfig, policy: CallPolicy):
                       http_client=sync_client, http_async_client=async_client,
                       timeout=policy.first_content_timeout, cache=False)
         if config.protocol == 'openai':
-            model = ChatOpenAI(**common, use_responses_api=False, stream_usage=True)
+            model = ChatOpenAI(**common, use_responses_api=False, stream_usage=True, http_socket_options=())
         else:
             model = ChatAnthropic(**common)
-        # Do not send synthetic/private prompts to an ambient tracing account.
-        with tracing_context(enabled=False):
-            yield model
+        yield model
 
 
 def error_code(error: Exception) -> str:
@@ -186,8 +184,9 @@ class ModelManager:
                                 runnable = model.with_structured_output(schema, method=spec.capabilities.structured_method, include_raw=True)
                             elif tools:
                                 runnable = model.bind_tools(list(tools))
-                            async with asyncio.timeout(policy.first_content_timeout):
-                                response = await runnable.ainvoke(prompt)
+                            with tracing_context(enabled=False):
+                                async with asyncio.timeout(policy.first_content_timeout):
+                                    response = await runnable.ainvoke(prompt)
                             parsed = None
                             calls = ()
                             if schema:
@@ -221,37 +220,62 @@ class ModelManager:
             raise LLMError('timeout', request_id) from None
 
     async def stream(self, messages, *, model_id=None):
+        """Consumer must close the iterator (use aclosing), including on early exit.
+
+        The absolute budget includes consumer pauses and is checked at the next pull.
+        No timer context spans yield: it must never cancel the consumer's own task.
+        """
         spec, prompt, request_id = self._prepare(messages, model_id, 'streaming')
         policy = self.settings.policy
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + policy.total_timeout
         started = False
+
+        def remaining(until=deadline):
+            budget = min(deadline, until) - loop.time()
+            if budget <= 0:
+                raise TimeoutError
+            return budget
+
+        async def next_chunk(chunks, until=deadline):
+            with tracing_context(enabled=False):
+                async with asyncio.timeout(remaining(until)):
+                    return await anext(chunks)
+
         try:
-            async with asyncio.timeout(policy.total_timeout):
-                for attempt in range(policy.retries + 1):
-                    try:
-                        async with self._factory(spec, policy) as model:
-                            usage = None
-                            async with aclosing(model.astream(prompt)) as chunks:
-                                # Empty role/keepalive/usage chunks cannot extend the first-content budget.
-                                async with asyncio.timeout(policy.first_content_timeout):
-                                    async for chunk in chunks:
-                                        usage = self._usage(chunk) or usage
-                                        if chunk.text:
-                                            started = True
-                                            first_text = chunk.text
-                                            break
-                                    else:
-                                        raise OutputParserException('Empty model stream')
-                                yield StreamDelta(spec.id, request_id, text=first_text)
-                                async for chunk in chunks:
-                                    usage = self._usage(chunk) or usage
-                                    if chunk.text:
-                                        yield StreamDelta(spec.id, request_id, text=chunk.text)
-                            yield StreamDelta(spec.id, request_id, done=True, usage=usage,
-                                              usage_source='actual' if usage else 'unknown')
-                            return
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as error:
+            for attempt in range(policy.retries + 1):
+                try:
+                    async with AsyncExitStack() as stack:
+                        async with asyncio.timeout(remaining()):
+                            model = await stack.enter_async_context(self._factory(spec, policy))
+                        usage = None
+                        chunks = await stack.enter_async_context(aclosing(model.astream(prompt)))
+                        first_deadline = min(deadline, loop.time() + policy.first_content_timeout)
+                        while True:
+                            try:
+                                chunk = await next_chunk(chunks, first_deadline)
+                            except StopAsyncIteration:
+                                raise OutputParserException('Empty model stream') from None
+                            usage = self._usage(chunk) or usage
+                            if chunk.text:
+                                started = True
+                                break
+                        yield StreamDelta(spec.id, request_id, text=chunk.text)
+                        while True:
+                            try:
+                                chunk = await next_chunk(chunks)
+                            except StopAsyncIteration:
+                                break
+                            usage = self._usage(chunk) or usage
+                            if chunk.text:
+                                yield StreamDelta(spec.id, request_id, text=chunk.text)
+                        yield StreamDelta(spec.id, request_id, done=True, usage=usage,
+                                          usage_source='actual' if usage else 'unknown')
+                        return
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:
+                    async with asyncio.timeout(remaining()):
                         await self._retry(error, attempt, request_id, started=started)
         except TimeoutError:
             raise LLMError('timeout', request_id) from None
