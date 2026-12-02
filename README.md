@@ -97,3 +97,29 @@ token 有效期 7 天，存储于 `user_token` 表，过期后需重新登录。
 ## 许可
 
 [MIT License](LICENSE)
+
+
+## S01 独立模型适配验证
+
+统一模型适配暂通过后端独立入口验证，现有 `/api/ai/chat` 在 S05 再接入。
+使用现有后端虚拟环境安装 `requirements.txt`，复制
+`toutiao_backend/config/llm_models.example.json` 为同目录的
+`llm_models.local.json`，配置白名单模型、`openai` 或 `anthropic` 协议、
+Base URL、密钥环境变量名及已验证的能力。实际密钥仅放后端 `.env` 或进程环境。
+能力未知时保持关闭，未知上下文/计数器保持 `null`/`unknown`；
+`max_output_tokens` 是本应用输出预算，不代表供应商最大容量。
+
+在 `toutiao_backend` 下执行：
+
+```bash
+python -m unittest discover -s tests -p 'test_llm*.py' -v
+python scripts/llm_smoke.py --list
+# 明确执行少量人工文本的真实请求；不使用新闻数据
+python scripts/llm_smoke.py --live --mode stream
+```
+
+独立入口支持 `generate`、`stream`、`structured`、`tools`、`cancel`；工具兼容性
+验证只检查模型返回的工具名与参数，不执行工具。使用流式接口的调用方必须用
+`contextlib.aclosing` 或 `finally: await stream.aclose()` 关闭迭代器。
+总预算包含消费暂停时间，在下一次拉取时检查，不取消消费方自身任务。
+本地证据位于不提交的 `docs/`；私有模型配置也已忽略。

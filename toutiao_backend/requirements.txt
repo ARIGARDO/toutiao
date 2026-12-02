@@ -25,4 +25,5 @@ cryptography==50.0.2
 langchain-core==1.8.5
 langchain-openai==1.8.5
 langchain-anthropic==1.7.13
+httpx2==2.17.0
 qdrant-client==1.20.0

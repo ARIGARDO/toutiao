@@ -43,6 +43,9 @@ jobs:
           APP_DEBUG: "False"
         run: python -c "import main; print('app import ok')"
 
+      - name: S01 模型合约测试（无需真实密钥）
+        run: python -m unittest discover -s tests -p 'test_llm*.py' -v
+
   frontend:
     name: 前端构建
     runs-on: ubuntu-latest
