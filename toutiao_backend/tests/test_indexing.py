@@ -53,7 +53,7 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
                 session.add(Category(id=1, name="人工分类"))
                 await session.flush()
                 session.add_all([
-                    News(id=1, title="甲公司A123", content="甲公司在2024年发布A123型号。" * 100,
+                    News(id=1, title="甲公司A123", content="甲公司2025年修订。" * 120,
                          category_id=1, publish_time=datetime(2024, 1, 1, 8), views=7),
                     News(id=2, title="空新闻", content=" ", category_id=1,
                          publish_time=datetime(2024, 1, 1), views=9)
@@ -80,7 +80,7 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
             built = await worker.rebuild()
             self.assertEqual(built["input"], 2)
             self.assertEqual(built["skipped_empty"], 1)
-            self.assertGreater(built["points"], 3)
+            self.assertEqual(built["points"], 5)
             self.assertEqual(await worker.reconcile(), 0)
             async with sessions() as session:
                 self.assertEqual(await session.scalar(select(News.views).where(News.id == 1)), 7)
@@ -141,12 +141,12 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(await session.scalar(select(func.count()).select_from(IndexTask).where(IndexTask.state != "done")), 0)
             async with sessions.begin() as session:
                 row = await session.get(News, 1)
-                row.content = "甲公司2025年修订。" * 30
+                row.content = "甲公司2025年修订。" * 60
                 await source_write(session, row, store.collection, alias)
             self.assertTrue(await worker.process_one())
             newer = await source.read(1)
             expected = len(chunker.split(newer))
-            self.assertLess(expected, built["points"])
+            self.assertEqual(expected, 3)
             self.assertEqual(store.count_news(1), expected)
             for _ in range(3):
                 await queue.retry(1)
