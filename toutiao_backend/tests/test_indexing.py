@@ -197,6 +197,17 @@ asyncio.run(main())
                 crashed.lease_until = utcnow() - timedelta(seconds=1)
             self.assertTrue(await worker.process_one())
             self.assertEqual(store.count_news(1), expected)
+            # Qdrant upsert failure must not mark the task complete.
+            await queue.retry(1)
+            with patch.object(store, "write", side_effect=RuntimeError("injected upsert failure")):
+                with self.assertRaises(RuntimeError):
+                    await worker.process_one()
+            async with sessions.begin() as session:
+                failed = await session.get(IndexTask, (store.collection, 1))
+                self.assertEqual(failed.state, "pending")
+                failed.available_at = utcnow()
+            self.assertTrue(await worker.process_one())
+            self.assertEqual(store.count_news(1), expected)
             # Failure after upstream ACK must remain non-complete and recover idempotently.
             await queue.retry(1)
             with patch.object(store, "delete_news", side_effect=RuntimeError("injected after ACK")):
@@ -213,9 +224,15 @@ asyncio.run(main())
             for attempt in range(4):
                 task = await queue.claim()
                 self.assertEqual(task["attempts"], attempt + 1)
+                lower = utcnow()
                 await queue.fail(task, "injected")
+                upper = utcnow()
                 async with sessions.begin() as session:
                     row = await session.get(IndexTask, (store.collection, 1))
+                    if attempt < 3:
+                        delay = (5, 15, 45)[attempt]
+                        self.assertLessEqual(lower + timedelta(seconds=delay), row.available_at)
+                        self.assertLessEqual(row.available_at, upper + timedelta(seconds=delay))
                     row.available_at = utcnow()
             async with sessions() as session:
                 self.assertEqual((await session.get(IndexTask, (store.collection, 1))).state, "failed")
