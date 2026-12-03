@@ -46,6 +46,17 @@ class LoaderTests(unittest.TestCase):
         row.content += "修改"
         self.assertNotEqual(first.revision, project_news(row).revision)
 
+    def test_duplicate_content_preserves_distinct_source_and_time(self):
+        first = SimpleNamespace(id=1, title="标题", content="相同正文", category_id=1,
+                                publish_time=datetime(2024, 1, 1), author="甲")
+        second = SimpleNamespace(id=2, title="标题", content="相同正文", category_id=1,
+                                 publish_time=datetime(2024, 1, 2), author="乙")
+        a, b = project_news(first), project_news(second)
+        self.assertEqual(a.clean.text, b.clean.text)
+        self.assertNotEqual(a.author, b.author)
+        self.assertNotEqual(a.publish_time, b.publish_time)
+        self.assertNotEqual(a.revision, b.revision)
+
     def test_unicode_entities_and_invalid(self):
         self.assertEqual(clean_html("&#x1F30F; &nbsp; &#65;").text, "🌏 A")
         with self.assertRaises(ValueError):

@@ -199,6 +199,17 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(await worker.process_one())
             self.assertEqual(store.count_news(1), 0)
             self.assertEqual(await worker.valid_points(candidates), [])
+            # Direct SQL insert and delete bypass outbox and must be found by reconciliation.
+            async with engine.begin() as db_connection:
+                await db_connection.execute(text("INSERT INTO news (id,title,content,category_id,views,publish_time,created_at,updated_at) VALUES (4,'自编对账','新增自编内容',1,0,'2024-01-01 00:00:00',UTC_TIMESTAMP(),UTC_TIMESTAMP())"))
+            self.assertEqual(await worker.reconcile(), 1)
+            self.assertTrue(await worker.process_one())
+            self.assertEqual(store.count_news(4), 1)
+            async with engine.begin() as db_connection:
+                await db_connection.execute(text("DELETE FROM news WHERE id=4"))
+            self.assertEqual(await worker.reconcile(), 1)
+            self.assertTrue(await worker.process_one())
+            self.assertEqual(store.count_news(4), 0)
             # Failed replacement cannot displace the current alias.
             replacement = VectorStore("http://127.0.0.1:16333", "v2", identity="test-v2", alias=alias)
             collections.append(replacement.collection)

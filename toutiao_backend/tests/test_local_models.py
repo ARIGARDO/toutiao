@@ -32,7 +32,7 @@ class LocalTests(unittest.IsolatedAsyncioTestCase):
                                         ("自行车补胎", "今天的晚餐是巧克力蛋糕")])
             self.assertEqual(result.shape, (2,))
             self.assertGreater(result[0], result[1])
-            for value in [[("", "正文")], [("查询", "中" * 600)], ["错误"]]:
+            for value in [[("", "正文")], [("查询", "中" * 600)], [("查询"*500, "标题"*500+"正文"*500)], ["错误"]]:
                 with self.assertRaises(ValueError):
                     await model.infer(value)
         finally:
