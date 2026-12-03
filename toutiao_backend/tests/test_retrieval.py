@@ -1,6 +1,7 @@
 """Boundary and isolated Qdrant checks for S03 retrieval branches."""
 import os
 import unittest
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 from qdrant_client import models
@@ -48,6 +49,12 @@ class BranchTests(unittest.IsolatedAsyncioTestCase):
             for query in ('星海科技', '2024', 'A123', '星海科技 A123 2024'):
                 hits = await branch.lexical(query, criteria=criteria)
                 self.assertEqual([p.payload['news_id'] for p in hits], [1], query)
+            # Unknown publication times are excluded from a hard date range.
+            dated = models.Filter(must=[models.FieldCondition(key='publish_time',
+                range=models.DatetimeRange(gte=datetime(2023,1,1,tzinfo=timezone.utc),
+                                           lt=datetime(2024,1,1,tzinfo=timezone.utc)))])
+            self.assertEqual(await branch.lexical('A123', criteria=dated), [])
+            self.assertEqual(len(await branch.lexical('A123')), 2)
             class Validator:
                 calls = 0
                 async def valid_points(self, points):
@@ -105,3 +112,32 @@ class BranchTests(unittest.IsolatedAsyncioTestCase):
         finally:
             store.client.delete_collection(store.collection)
             store.close()
+
+
+class FaultTests(unittest.IsolatedAsyncioTestCase):
+    async def test_branch_failures_preserve_scope_and_surface_full_outage(self):
+        import numpy as np
+        from unittest.mock import AsyncMock
+        point = SimpleNamespace(id=1, score=.5, payload={'encoded_text':'自编正文'})
+        store = SimpleNamespace(version='v1', identity='test')
+        criteria = models.Filter(must=[models.FieldCondition(key='news_id', match=models.MatchValue(value=7))])
+        class Validator:
+            async def valid_points(self, points):
+                return points
+        branch = SimpleNamespace(validate=SearchBranches.validate, store=store,
+            dense=AsyncMock(side_effect=RuntimeError('embedding')),
+            lexical=AsyncMock(return_value=[point]))
+        service=RetrievalService(branch,Validator(),None)
+        result=await service.search('自编查询',mode='hybrid',criteria=criteria)
+        self.assertEqual(result['strategy'],'bm25')
+        self.assertEqual(result['warnings'],['dense_unavailable'])
+        self.assertIs(branch.lexical.await_args.kwargs['criteria'],criteria)
+        branch.dense=AsyncMock(return_value=([point],np.array([1.]).tolist()))
+        branch.lexical=AsyncMock(side_effect=RuntimeError('bm25'))
+        result=await service.search('自编查询',mode='hybrid',criteria=criteria)
+        self.assertEqual(result['strategy'],'dense')
+        self.assertEqual(result['warnings'],['bm25_unavailable'])
+        self.assertIs(branch.dense.await_args.kwargs['criteria'],criteria)
+        branch.dense=AsyncMock(side_effect=RuntimeError('qdrant down'))
+        with self.assertRaisesRegex(RuntimeError,'All retrieval branches unavailable'):
+            await service.search('自编查询',mode='hybrid',criteria=criteria)
