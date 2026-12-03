@@ -1,0 +1,65 @@
+import asyncio
+from pathlib import Path
+import unittest
+from unittest.mock import Mock, patch
+import torch
+import numpy as np
+from services.rag.local_models import LocalModel
+
+ROOT = Path(__file__).resolve().parents[2] / ".runtime/s01-models"
+
+
+class LocalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_real_cpu_embedding_validation_and_close(self):
+        model = LocalModel(ROOT / "bge-large-zh-v1.5", device="cpu")
+        try:
+            result = await model.infer(["人工测试：甲公司2024年推出A-123"])
+            self.assertEqual(result.shape, (1, 1024))
+            self.assertTrue(np.isfinite(result).all())
+            self.assertAlmostEqual(float(np.linalg.norm(result[0])), 1, places=4)
+            for value in [[], [None], [""], ["中" * 600]]:
+                with self.assertRaises(ValueError):
+                    await model.infer(value)
+        finally:
+            model.close()
+        with self.assertRaises(RuntimeError):
+            await model.infer(["已关闭"])
+
+    async def test_reranker_pair_budget(self):
+        model = LocalModel(ROOT / "bge-reranker-base", kind="reranker", device="cpu")
+        try:
+            result = await model.infer([("自行车补胎", "自行车轮胎破了可以用补胎片修补"),
+                                        ("自行车补胎", "今天的晚餐是巧克力蛋糕")])
+            self.assertEqual(result.shape, (2,))
+            self.assertGreater(result[0], result[1])
+            for value in [[("", "正文")], [("查询", "中" * 600)], ["错误"]]:
+                with self.assertRaises(ValueError):
+                    await model.infer(value)
+        finally:
+            model.close()
+
+
+class FallbackTests(unittest.TestCase):
+    def test_load_oom_retries_cpu_once(self):
+        with patch("torch.backends.mps.is_available", return_value=True), patch("torch.mps.empty_cache"):
+            model = LocalModel(ROOT / "bge-large-zh-v1.5", device="mps")
+            with patch("services.rag.local_models.SentenceTransformer", side_effect=[torch.OutOfMemoryError(), Mock()]) as loader:
+                model._load()
+                self.assertEqual(loader.call_count, 2)
+                self.assertEqual(model.device, "cpu")
+                self.assertEqual(model.fallback_reason, "mps_load_out_of_memory")
+
+    def test_cpu_and_non_oom_errors_propagate(self):
+        for device, error in [("cpu", torch.OutOfMemoryError()), ("mps", RuntimeError("invalid model"))]:
+            with patch("torch.backends.mps.is_available", return_value=True):
+                model = LocalModel(ROOT / "bge-large-zh-v1.5", device=device)
+                with patch("services.rag.local_models.SentenceTransformer", side_effect=error) as loader:
+                    with self.assertRaises(RuntimeError):
+                        model._load()
+                    self.assertEqual(loader.call_count, 1)
+
+    def test_explicit_unavailable_device_is_observable(self):
+        with patch("torch.backends.mps.is_available", return_value=False):
+            model = LocalModel(ROOT / "bge-large-zh-v1.5", device="mps")
+            self.assertEqual(model.device, "cpu")
+            self.assertEqual(model.fallback_reason, "mps_unavailable")
