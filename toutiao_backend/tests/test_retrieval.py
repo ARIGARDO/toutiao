@@ -83,3 +83,25 @@ class BranchTests(unittest.IsolatedAsyncioTestCase):
                 delete_alias=models.DeleteAlias(alias_name=alias))])
             store.client.delete_collection(store.collection)
             store.close()
+
+    async def test_qdrant_native_rrf_fixed_rankings(self):
+        alias = 's03rrf_' + uuid4().hex[:12]
+        store = VectorStore('http://127.0.0.1:16333', 'v1', identity='s03-rrf', alias=alias)
+        try:
+            store.create()
+            vectors = [[1., 0.] + [0.] * 1022, [0., 1.] + [0.] * 1022,
+                       [0.70710678, 0.70710678] + [0.] * 1022]
+            store.client.upsert(store.collection, points=[models.PointStruct(id=i, vector=v,
+                                  payload={'name': str(i)}) for i, v in enumerate(vectors, 1)], wait=True)
+            fused = store.client.query_points(store.collection, prefetch=[
+                models.Prefetch(query=[1., 0.] + [0.] * 1022, limit=3),
+                models.Prefetch(query=[0., 1.] + [0.] * 1022, limit=3)],
+                query=models.FusionQuery(fusion=models.Fusion.RRF), limit=3).points
+            self.assertEqual(fused[-1].id, 3)
+            self.assertEqual({p.id for p in fused[:2]}, {1, 2})
+            self.assertAlmostEqual(fused[-1].score, 2 / 3, places=5)
+            for point in fused[:2]:
+                self.assertAlmostEqual(point.score, 1 / 2 + 1 / 4, places=5)
+        finally:
+            store.client.delete_collection(store.collection)
+            store.close()
