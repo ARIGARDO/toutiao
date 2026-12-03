@@ -75,10 +75,15 @@ class TaskQueue:
                 locked = True
                 yield
             finally:
-                if locked:
-                    await connection.execute(text("UNLOCK TABLES"))
-                await connection.execute(text("SET SESSION lock_wait_timeout=:timeout"),
-                                         {"timeout": original_timeout})
+                try:
+                    if locked:
+                        await connection.execute(text("UNLOCK TABLES"))
+                    await connection.execute(text("SET SESSION lock_wait_timeout=:timeout"),
+                                             {"timeout": original_timeout})
+                except BaseException:
+                    # Never return a potentially locked or altered session to the pool.
+                    await connection.invalidate()
+                    raise
 
     async def initialize(self):
         async with self.sessions.begin() as session:
