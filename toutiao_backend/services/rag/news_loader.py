@@ -17,6 +17,7 @@ BLOCK_TAGS = {"p", "div", "br", "li", "tr", "td", "th", "table", "section",
 class CleanText:
     text: str
     spans: tuple[tuple[int, int], ...]
+    paragraph_breaks: tuple[int, ...] = ()
 
 
 class _Cleaner(HTMLParser):
@@ -30,6 +31,7 @@ class _Cleaner(HTMLParser):
         self.characters = []
         self.spans = []
         self.hidden = 0
+        self.breaks = set()
 
     def source_offset(self):
         line, column = self.getpos()
@@ -51,6 +53,8 @@ class _Cleaner(HTMLParser):
             self.hidden += 1
         elif tag in BLOCK_TAGS:
             self.emit(" ", self.source_offset(), self.source_offset() + len(self.get_starttag_text()))
+            if self.characters and not self.hidden:
+                self.breaks.add(len(self.characters))
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
@@ -62,11 +66,15 @@ class _Cleaner(HTMLParser):
             self.hidden = max(0, self.hidden - 1)
         elif tag in BLOCK_TAGS:
             self.emit(" ", self.source_offset(), self.source_offset() + len(tag) + 3)
+            if self.characters and not self.hidden:
+                self.breaks.add(len(self.characters))
 
     def handle_data(self, data):
         start = self.source_offset()
         for index, char in enumerate(data):
             self.emit(char, start + index, start + index + 1)
+            if char == "\n" and self.characters and not self.hidden:
+                self.breaks.add(len(self.characters))
 
     def entity(self, name, prefix):
         start = self.source_offset()
@@ -92,7 +100,8 @@ def clean_html(source: str) -> CleanText:
     if parser.characters and parser.characters[-1] == " ":
         parser.characters.pop()
         parser.spans.pop()
-    return CleanText("".join(parser.characters), tuple(parser.spans))
+    return CleanText("".join(parser.characters), tuple(parser.spans),
+                     tuple(sorted(x for x in parser.breaks if x < len(parser.characters))))
 
 
 def publication_time(value, policy="database_instant"):
