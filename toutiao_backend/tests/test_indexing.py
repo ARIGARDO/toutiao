@@ -229,6 +229,7 @@ asyncio.run(main())
                 upper = utcnow()
                 async with sessions.begin() as session:
                     row = await session.get(IndexTask, (store.collection, 1))
+                    self.assertEqual(row.error_code, "injected")
                     if attempt < 3:
                         delay = (5, 15, 45)[attempt]
                         self.assertLessEqual(lower + timedelta(seconds=delay), row.available_at)

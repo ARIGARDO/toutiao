@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import unittest
 import os
 from uuid import uuid4
+from datetime import datetime
 from qdrant_client import models
 from services.rag.news_loader import project_news
 from services.rag.vector_store import VectorStore
@@ -36,10 +37,21 @@ class VectorTests(unittest.TestCase):
                                 source_spans=doc.clean.spans, revision="chunk1")
         for _ in range(3):
             self.assertEqual(store.write(doc, [chunk], [[1.] + [0.] * 1023]), 1)
+        duplicate = project_news(SimpleNamespace(
+            id=2, title=row.title, content=row.content, category_id=1,
+            publish_time=datetime(2024, 1, 2), author="another source"))
+        store.write(duplicate, [chunk], [[1.] + [0.] * 1023])
+        self.assertEqual(store.count_news(2), 1)
         self.assertEqual(store.count_news(1), 1)
         hits = store.client.query_points(store.collection, query=models.TextQuery(text="人工智能"),
-                                        using="text").points
-        self.assertEqual(len(hits), 1)
+                                        using="text", with_payload=True).points
+        self.assertEqual(len(hits), 2)
+        payloads = {hit.payload["news_id"]: hit.payload for hit in hits}
+        self.assertIsNone(payloads[1]["author"])
+        self.assertIsNone(payloads[1]["publish_time"])
+        self.assertEqual(payloads[2]["author"], "another source")
+        self.assertEqual(payloads[2]["publish_time"], duplicate.publish_time.isoformat())
+        store.delete_news(2)
         row.content = "2024年 A123"
         numeric_doc = project_news(row)
         numeric_chunk = SimpleNamespace(index=0, start=0, end=len(numeric_doc.clean.text),
