@@ -63,3 +63,31 @@ class FallbackTests(unittest.TestCase):
             model = LocalModel(ROOT / "bge-large-zh-v1.5", device="mps")
             self.assertEqual(model.device, "cpu")
             self.assertEqual(model.fallback_reason, "mps_unavailable")
+
+
+class SharedInferenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_separate_instances_do_not_infer_concurrently(self):
+        import threading
+        import time
+        active = 0
+        maximum = 0
+        guard = threading.Lock()
+        model1 = LocalModel(ROOT / 'bge-large-zh-v1.5', device='cpu')
+        model2 = LocalModel(ROOT / 'bge-large-zh-v1.5', device='cpu')
+        fake = Mock(max_seq_length=512)
+        fake.tokenizer.return_value = {'input_ids': [1, 2]}
+        def predict(model, inputs):
+            nonlocal active, maximum
+            with guard:
+                active += 1
+                maximum = max(maximum, active)
+            time.sleep(.05)
+            with guard:
+                active -= 1
+            return np.ones((1, 1024))
+        with patch.object(model1, '_load', return_value=fake), patch.object(model2, '_load', return_value=fake), \
+             patch.object(model1, '_predict', side_effect=predict), patch.object(model2, '_predict', side_effect=predict):
+            await asyncio.gather(model1.infer(['one']), model2.infer(['two']))
+        self.assertEqual(maximum, 1)
+        model1.close()
+        model2.close()

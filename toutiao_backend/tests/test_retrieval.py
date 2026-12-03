@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from uuid import uuid4
 from qdrant_client import models
-from services.rag.retrieval import SearchBranches
+from services.rag.retrieval import SearchBranches, RetrievalService
 from services.rag.news_loader import project_news
 from services.rag.vector_store import VectorStore
 
@@ -48,6 +48,36 @@ class BranchTests(unittest.IsolatedAsyncioTestCase):
             for query in ('星海科技', '2024', 'A123', '星海科技 A123 2024'):
                 hits = await branch.lexical(query, criteria=criteria)
                 self.assertEqual([p.payload['news_id'] for p in hits], [1], query)
+            class Validator:
+                calls = 0
+                async def valid_points(self, points):
+                    self.calls += 1
+                    return [p for p in points if p.payload['news_id'] == 1]
+            class Reranker:
+                async def infer(self, pairs):
+                    return [0.75] * len(pairs)
+            validator = Validator()
+            service = RetrievalService(branch, validator, Reranker())
+            for mode in ('dense', 'bm25', 'hybrid', 'hybrid_rerank'):
+                result = await service.search('星海科技 A123 2024', mode=mode, criteria=criteria)
+                self.assertEqual(result['status'], 'ok')
+                self.assertEqual([p['payload']['news_id'] for p in result['evidence']], [1])
+                self.assertEqual(result['strategy'], mode)
+                if mode == 'hybrid_rerank':
+                    self.assertEqual(result['evidence'][0]['rerank_score'], 0.75)
+                    self.assertEqual(result['evidence'][0]['rank'], 1)
+            self.assertEqual(validator.calls, 8)
+            with self.assertRaises(ValueError):
+                await service.search('test', top_k=0)
+            with self.assertRaises(ValueError):
+                await service.search('test', mode='invalid')
+            class BadReranker:
+                async def infer(self, pairs):
+                    return [float('nan')] * len(pairs)
+            service.reranker = BadReranker()
+            result = await service.search('星海科技', criteria=criteria)
+            self.assertIn('reranker_unavailable', result['warnings'])
+            self.assertEqual(result['strategy'], 'hybrid')
         finally:
             store.client.update_collection_aliases([models.DeleteAliasOperation(
                 delete_alias=models.DeleteAlias(alias_name=alias))])

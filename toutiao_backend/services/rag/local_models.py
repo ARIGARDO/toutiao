@@ -8,6 +8,8 @@ import numpy as np
 import torch
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
+_INFERENCE_LOCK = threading.Lock()
+
 
 class LocalModel:
     def __init__(self, path, *, kind="embedding", device="auto"):
@@ -52,7 +54,7 @@ class LocalModel:
     def _infer(self, inputs):
         if not isinstance(inputs, list) or not inputs:
             raise ValueError("A nonempty input list is required")
-        with self._lock:
+        with _INFERENCE_LOCK, self._lock:
             model = self._load()
             for item in inputs:
                 if self.kind == "embedding":
