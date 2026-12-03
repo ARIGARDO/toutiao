@@ -34,7 +34,7 @@ def parse_time(query, *, now):
     local = now.astimezone(SHANGHAI)
     day = _midnight(local)
     # Unsupported comparisons and ranges must never silently become a narrower window.
-    if re.search(r'明天|后天|前天|昨晚|今早|今晚|上午|下午|凌晨|中午|傍晚|晚上|上周|本周|下周|上月|下月|今年|去年|明年|次年|以前|以后|之前|之后|以来|截至|上旬|中旬|下旬|季度|月份|上半年|下半年|春季|夏季|秋季|冬季|(?:年|月|日|号)前|(?:年|月|日|号)后|(?:年|月|日|号)\s*(?:至|到)|(?:至|到)\s*\d|\d{4}[-/]\d|\d{1,2}(?:点|时|分)', query):
+    if re.search(r'明天|后天|前天|昨晚|今早|今晚|上午|下午|凌晨|中午|傍晚|晚上|上周|本周|下周|上星期|本星期|下星期|上个月|本月|下个月|上月|下月|今年|去年|前年|明年|次年|前几天|近几天|最近几天|月初|月末|以前|以后|之前|之后|以来|截至|上旬|中旬|下旬|季度|月份|上半年|下半年|春季|夏季|秋季|冬季|(?:年|月|日|号)前|(?:年|月|日|号)后|(?:年|月|日|号)\s*(?:至|到)|(?:至|到)\s*\d|\d{4}[-/]\d|\d{1,2}(?:点|时|分)', query):
         return TimeConstraint('clarify')
     if re.search(r'\d{1,2}月', query) and not re.search(r'(?<!\d)\d{4}年', query):
         return TimeConstraint('clarify')

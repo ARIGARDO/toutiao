@@ -31,7 +31,8 @@ class TemporalTests(IsolatedAsyncioTestCase):
                       '昨天和今天', '2023年昨天新闻', '最近0小时', '2023年1月至3月报道',
                       '明天的新闻', '2023年到次年', '2023年前报道', '2023年以后发布',
                       '2023年2月上旬报道', '2023年2月份7日报道', '2023年第一季度报道',
-                      '2月7日发布的新闻', '昨晚发布的新闻', '2024年2月7日上午发布'):
+                      '2月7日发布的新闻', '昨晚发布的新闻', '2024年2月7日上午发布',
+                      '上星期发布的新闻', '前几天的报道', '前年报道'):
             self.assertEqual(parse_time(query, now=NOW).kind, 'clarify')
         with self.assertRaises(ValueError):
             parse_time('昨天', now=NOW.replace(tzinfo=None))
