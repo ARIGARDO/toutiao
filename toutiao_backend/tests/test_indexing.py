@@ -5,9 +5,11 @@ import asyncio
 from datetime import datetime, timedelta
 from pathlib import Path
 import unittest
+import time
 from uuid import uuid4
 from unittest.mock import patch
 from types import SimpleNamespace
+from contextlib import asynccontextmanager
 import pymysql
 from dotenv import dotenv_values
 from sqlalchemy import select, text, func, update
@@ -21,6 +23,7 @@ from services.rag.vector_store import VectorStore
 from services.indexing.source import NewsSource
 from services.indexing.queue import TaskQueue, source_write, enqueue, utcnow
 from services.indexing.engine import Indexer
+from services.indexing.importer import import_records
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -61,6 +64,19 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
             chunker = Chunker(await asyncio.to_thread(lambda: model.tokenizer))
             worker = Indexer(source, queue, chunker, model, store)
             collections.append(store.collection)
+            # The read table lock must block a direct SQL writer on another connection.
+            async with queue.freeze_source_writes():
+                async def direct_write():
+                    async with engine.begin() as connection:
+                        await connection.execute(update(News).where(News.id == 1).values(views=8))
+                blocked_writer = asyncio.create_task(direct_write())
+                await asyncio.sleep(0.15)
+                self.assertFalse(blocked_writer.done())
+                blocked_writer.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await blocked_writer
+            async with sessions() as session:
+                self.assertEqual(await session.scalar(select(News.views).where(News.id == 1)), 7)
             built = await worker.rebuild()
             self.assertEqual(built["input"], 2)
             self.assertEqual(built["skipped_empty"], 1)
@@ -94,6 +110,26 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
             await queue.retry(1)
             self.assertEqual(await worker.valid_points(candidates), [])
             self.assertTrue(await worker.process_one())
+            imported = [dict(id=3, title="隔离导入", content="自编新增新闻", category_id=1,
+                             publish_time="2024-01-01T08:00:00+08:00")]
+            async with sessions() as session:
+                with self.assertRaises(ValueError):
+                    await import_records(session, imported, store.collection, alias, reserved_legacy_ids={3})
+                await session.rollback()
+            async with sessions.begin() as session:
+                self.assertEqual(await import_records(session, imported, store.collection, alias), 1)
+            self.assertTrue(await worker.process_one())
+            self.assertEqual((await source.read(3)).publish_time.hour, 0)
+            async with sessions() as session:
+                created, updated = (await session.execute(select(
+                    func.unix_timestamp(News.created_at), func.unix_timestamp(News.updated_at)
+                ).where(News.id == 3))).one()
+                self.assertLess(abs(float(created) - time.time()), 10)
+                self.assertLess(abs(float(updated) - time.time()), 10)
+            async with sessions() as session:
+                with self.assertRaises(ValueError):
+                    await import_records(session, imported, store.collection, alias)
+                await session.rollback()
             # Caller rollback must roll back both source change and event.
             async with sessions() as session:
                 row = await session.get(News, 1)
@@ -169,6 +205,29 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
             try:
                 replacement_worker = Indexer(source, TaskQueue(sessions, replacement.collection, alias),
                                             chunker, model, replacement)
+                # A direct SQL write during actual rebuild must wait behind the source read lock.
+                original_infer = model.infer
+                lock_observed = []
+                async def infer_with_direct_writer(inputs):
+                    async def direct_write_during_rebuild():
+                        async with engine.begin() as connection:
+                            await connection.execute(update(News).where(News.id == 3).values(views=55))
+                    writer = asyncio.create_task(direct_write_during_rebuild())
+                    await asyncio.sleep(0.15)
+                    lock_observed.append(not writer.done())
+                    writer.cancel()
+                    try:
+                        await writer
+                    except asyncio.CancelledError:
+                        pass
+                    return await original_infer(inputs)
+                with patch.object(model, "infer", side_effect=infer_with_direct_writer), patch.object(
+                        replacement, "activate", side_effect=RuntimeError("injected switch failure")):
+                    with self.assertRaises(RuntimeError):
+                        await replacement_worker.rebuild()
+                self.assertTrue(lock_observed and all(lock_observed))
+                if replacement.client.collection_exists(replacement.collection):
+                    replacement.client.delete_collection(replacement.collection)
                 with patch.object(replacement, "activate", side_effect=RuntimeError("injected switch failure")):
                     with self.assertRaises(RuntimeError):
                         await replacement_worker.rebuild()
@@ -191,6 +250,34 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
                     control = await session.get(IndexControl, alias)
                     self.assertFalse(control.maintenance)
                     control.maintenance = True
+                await worker.recover_maintenance()
+                store.check_active()
+                # Simulate successful MySQL commit with lost acknowledgement.
+                if replacement.client.collection_exists(replacement.collection):
+                    replacement.client.delete_collection(replacement.collection)
+                original_begin = sessions.begin
+                begin_calls = 0
+                @asynccontextmanager
+                async def commit_ack_lost():
+                    nonlocal begin_calls
+                    begin_calls += 1
+                    current = begin_calls
+                    async with original_begin() as session:
+                        yield session
+                    if current == 2:
+                        raise RuntimeError("commit ACK lost")
+                with patch.object(sessions, "begin", side_effect=commit_ack_lost):
+                    with self.assertRaises(RuntimeError):
+                        await replacement_worker.rebuild()
+                async with sessions() as session:
+                    control = await session.get(IndexControl, alias)
+                    self.assertTrue(control.maintenance)
+                    self.assertEqual(control.active_version, replacement.collection)
+                await replacement_worker.recover_maintenance()
+                replacement.check_active()
+                # Switch back to continue checks on the original index.
+                async with sessions.begin() as session:
+                    (await session.get(IndexControl, alias)).active_version = store.collection
                 await worker.recover_maintenance()
                 store.check_active()
                 async with sessions() as session:

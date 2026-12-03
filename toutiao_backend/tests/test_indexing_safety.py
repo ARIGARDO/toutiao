@@ -30,3 +30,17 @@ class SafetyTests(unittest.IsolatedAsyncioTestCase):
         for key in ("version", "alias"):
             with self.assertRaises(ValueError):
                 IndexSettings(**{**config, key: "a" * 61})
+
+
+class ImportValidationTests(unittest.TestCase):
+    def test_mysql_ranges(self):
+        import json
+        from services.indexing.importer import ImportNews
+        base = dict(id=1, title="标题", content="内容", category_id=1,
+                    publish_time="2024-01-01T08:00:00+08:00")
+        for key, value in [("id", 0), ("id", 4294967296), ("id", True),
+                           ("category_id", -1), ("content", "中" * 21846),
+                           ("publish_time", None)]:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                ImportNews.model_validate_json(json.dumps({**base, key: value}))
+        self.assertEqual(ImportNews.model_validate_json(json.dumps({**base, "id":4294967295})).id,4294967295)

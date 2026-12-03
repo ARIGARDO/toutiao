@@ -61,6 +61,19 @@ class TaskQueue:
             finally:
                 await connection.execute(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
 
+    @asynccontextmanager
+    async def freeze_source_writes(self):
+        """Hold a MySQL read lock on news for the complete rebuild cutover."""
+        engine = self.sessions.kw["bind"]
+        async with engine.connect() as connection:
+            connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
+            await connection.execute(text("SET SESSION lock_wait_timeout=10"))
+            await connection.execute(text("LOCK TABLES news READ"))
+            try:
+                yield
+            finally:
+                await connection.execute(text("UNLOCK TABLES"))
+
     async def initialize(self):
         async with self.sessions.begin() as session:
             statement = insert(IndexControl).values(alias=self.alias, maintenance=False)

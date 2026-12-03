@@ -62,6 +62,15 @@ class Indexer:
             raise
 
     async def reconcile(self):
+        async with self.queue.mutex():
+            return await settle(self._reconcile())
+
+    async def _reconcile(self):
+        await asyncio.to_thread(self.store.check_active)
+        async with self.queue.sessions() as session:
+            control = await session.get(IndexControl, self.queue.alias)
+            if control.maintenance or control.active_version != self.store.collection:
+                raise RuntimeError("Reconcile requires active version outside maintenance")
         current = await self.source.snapshot()
         async with self.queue.sessions.begin() as session:
             rows = (await session.execute(select(IndexState).where(
@@ -75,7 +84,8 @@ class Indexer:
 
     async def rebuild(self):
         async with self.queue.mutex():
-            return await settle(self._rebuild())
+            async with self.queue.freeze_source_writes():
+                return await settle(self._rebuild())
 
     async def _rebuild(self):
         async with self.queue.sessions.begin() as session:
@@ -85,6 +95,7 @@ class Indexer:
             control.maintenance = True
         previous = None
         activation_attempted = False
+        db_commit_started = False
         release_maintenance = True
         try:
             aliases = await asyncio.to_thread(self.store.client.get_aliases)
@@ -110,6 +121,7 @@ class Indexer:
                 raise RuntimeError("Source changed during rebuild")
             activation_attempted = True
             await asyncio.to_thread(self.store.activate)
+            db_commit_started = True
             async with self.queue.sessions.begin() as session:
                 control = await session.get(IndexControl, self.queue.alias, with_for_update=True)
                 control.active_version = self.store.collection
@@ -121,6 +133,10 @@ class Indexer:
                                                                             points=statement.inserted.points))
             return dict(input=input_count, skipped_empty=skipped, indexed=input_count-skipped, points=points)
         except BaseException:
+            if db_commit_started:
+                # Commit outcome may be unknown. Keep maintenance until explicit recovery.
+                release_maintenance = False
+                raise
             if activation_attempted:
                 from qdrant_client import models
                 operations = [models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=self.store.alias))]
