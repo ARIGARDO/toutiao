@@ -40,6 +40,16 @@ class VectorTests(unittest.TestCase):
         hits = store.client.query_points(store.collection, query=models.TextQuery(text="人工智能"),
                                         using="text").points
         self.assertEqual(len(hits), 1)
+        row.content = "2024年 A123"
+        numeric_doc = project_news(row)
+        numeric_chunk = SimpleNamespace(index=0, start=0, end=len(numeric_doc.clean.text),
+            text=numeric_doc.clean.text, encoded_text=numeric_doc.title + " " + numeric_doc.clean.text,
+            source_spans=numeric_doc.clean.spans, revision="chunk2")
+        store.write(numeric_doc, [numeric_chunk], [[1.] + [0.] * 1023])
+        numeric = store.client.query_points(store.collection, query=models.TextQuery(text="2024"),
+                                           using="identifiers", with_payload=True).points
+        self.assertEqual(numeric[0].payload["body"], "2024年 A123")
+        store.delete_news(1, except_revision=doc.revision)
         store.activate()
         store.check_active()
         other = VectorStore("http://127.0.0.1:16333", "v2", identity="new-model", alias=self.alias)

@@ -67,12 +67,18 @@ class TaskQueue:
         engine = self.sessions.kw["bind"]
         async with engine.connect() as connection:
             connection = await connection.execution_options(isolation_level="AUTOCOMMIT")
-            await connection.execute(text("SET SESSION lock_wait_timeout=10"))
-            await connection.execute(text("LOCK TABLES news READ"))
+            original_timeout = await connection.scalar(text("SELECT @@SESSION.lock_wait_timeout"))
+            locked = False
             try:
+                await connection.execute(text("SET SESSION lock_wait_timeout=10"))
+                await connection.execute(text("LOCK TABLES news READ"))
+                locked = True
                 yield
             finally:
-                await connection.execute(text("UNLOCK TABLES"))
+                if locked:
+                    await connection.execute(text("UNLOCK TABLES"))
+                await connection.execute(text("SET SESSION lock_wait_timeout=:timeout"),
+                                         {"timeout": original_timeout})
 
     async def initialize(self):
         async with self.sessions.begin() as session:

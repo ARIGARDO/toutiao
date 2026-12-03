@@ -27,5 +27,5 @@ class IndexSettings(BaseModel):
         legacy_hash = hashlib.sha256(self.legacy_manifest.read_bytes()).hexdigest() if self.legacy_manifest else None
         return hashlib.sha256(json.dumps({
             "embedding": embedding, "chunks": [256, 48, 512], "cleaner": "source-spans-v2",
-            "legacy_time_map": legacy_hash, "time": "unix_timestamp-to-utc/v1"
+            "legacy_time_map": legacy_hash, "lexical": "ascii-identifiers-v2", "time": "unix_timestamp-to-utc/v1"
         }, sort_keys=True).encode()).hexdigest()

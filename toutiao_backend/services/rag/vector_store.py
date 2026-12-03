@@ -28,6 +28,8 @@ class VectorStore:
         for field, schema in [
             ("text", models.TextIndexParams(type=models.TextIndexType.TEXT,
                                            tokenizer=models.TokenizerType.MULTILINGUAL, scoring=True)),
+            ("identifiers", models.TextIndexParams(type=models.TextIndexType.TEXT,
+                                                  tokenizer=models.TokenizerType.WORD, scoring=True)),
             ("news_id", models.PayloadSchemaType.INTEGER),
             ("category_id", models.PayloadSchemaType.INTEGER),
             ("publish_time", models.PayloadSchemaType.DATETIME),
@@ -44,6 +46,11 @@ class VectorStore:
         if not isinstance(config, models.VectorParams) or config.size != 1024 or config.distance != models.Distance.COSINE:
             raise ValueError("Incompatible physical index configuration")
 
+    @staticmethod
+    def lexical_text(value):
+        # Keep numeric/model boundaries searchable when directly adjacent to Han text.
+        return re.sub(r"([A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*)", r" \1 ", value)
+
     def write(self, document, chunks, vectors):
         if len(chunks) != len(vectors):
             raise ValueError("Chunk/vector count mismatch")
@@ -54,7 +61,10 @@ class VectorStore:
             point_id = str(uuid5(NAMESPACE_URL,
                                 f"{self.collection}:{document.news_id}:{document.revision}:{chunk.index}:{chunk.revision}"))
             payload = dict(news_id=document.news_id, chunk_index=chunk.index, title=document.title,
-                           text=chunk.encoded_text, body=chunk.text, raw=document.raw,
+                           text=self.lexical_text(chunk.encoded_text), encoded_text=chunk.encoded_text,
+                           lexical_revision="ascii-identifiers-v2",
+                           identifiers=" ".join(re.findall(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*", chunk.encoded_text)),
+                           body=chunk.text, raw=document.raw,
                            clean_start=chunk.start, clean_end=chunk.end,
                            source_spans=chunk.source_spans, category_id=document.category_id,
                            publish_time=document.publish_time.isoformat() if document.publish_time else None,

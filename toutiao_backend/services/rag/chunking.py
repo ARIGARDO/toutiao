@@ -28,7 +28,7 @@ class Chunker:
         self.max_input = max_input
 
     def count(self, text, *, special=False):
-        return len(self.tokenizer(text, add_special_tokens=special, truncation=False)["input_ids"])
+        return len(self.tokenizer(text, add_special_tokens=special, truncation=False, verbose=False)["input_ids"])
 
     def split(self, document: Document):
         title = document.title + "\n"
