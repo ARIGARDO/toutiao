@@ -6,6 +6,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 import unittest
 import time
+import sys
+import subprocess
 from uuid import uuid4
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -152,6 +154,49 @@ class IndexingTests(unittest.IsolatedAsyncioTestCase):
                 await queue.retry(1)
                 self.assertTrue(await worker.process_one())
                 self.assertEqual(store.count_news(1), expected)
+            # Kill an independent worker immediately after a confirmed Qdrant write.
+            await queue.retry(1)
+            child_code = """
+import asyncio, os
+from pathlib import Path
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
+from services.rag.local_models import LocalModel
+from services.rag.chunking import Chunker
+from services.rag.vector_store import VectorStore
+from services.indexing.source import NewsSource
+from services.indexing.queue import TaskQueue
+from services.indexing.engine import Indexer
+
+async def main():
+    engine = create_async_engine(os.environ['S02_TEST_DB_URL'])
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    store = VectorStore('http://127.0.0.1:16333', 'v1', identity='test-v1', alias=os.environ['S02_TEST_ALIAS'])
+    model = LocalModel(Path(os.environ['S02_TEST_MODEL']), device='cpu')
+    queue = TaskQueue(sessions, store.collection, store.alias, lease_seconds=30)
+    worker = Indexer(NewsSource(sessions), queue, Chunker(model.tokenizer), model, store)
+    original = store.write
+    def write_then_crash(*args):
+        original(*args)
+        os._exit(73)
+    store.write = write_then_crash
+    await worker.process_one()
+asyncio.run(main())
+"""
+            child_env = {**os.environ,
+                         "S02_TEST_DB_URL": engine.url.render_as_string(hide_password=False),
+                         "S02_TEST_ALIAS": alias,
+                         "S02_TEST_MODEL": str(ROOT / ".runtime/s01-models/bge-large-zh-v1.5"),
+                         "HF_HUB_OFFLINE": "1"}
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", child_code, env=child_env,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.assertEqual(await asyncio.wait_for(process.wait(), timeout=60), 73)
+            async with sessions.begin() as session:
+                crashed = await session.get(IndexTask, (store.collection, 1))
+                self.assertEqual(crashed.state, "leased")
+                crashed.lease_until = utcnow() - timedelta(seconds=1)
+            self.assertTrue(await worker.process_one())
+            self.assertEqual(store.count_news(1), expected)
             # Failure after upstream ACK must remain non-complete and recover idempotently.
             await queue.retry(1)
             with patch.object(store, "delete_news", side_effect=RuntimeError("injected after ACK")):
