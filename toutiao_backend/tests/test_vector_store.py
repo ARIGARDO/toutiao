@@ -1,12 +1,14 @@
 """Opt-in integration against a disposable namespace in the local Qdrant server."""
 from types import SimpleNamespace
 import unittest
+import os
 from uuid import uuid4
 from qdrant_client import models
 from services.rag.news_loader import project_news
 from services.rag.vector_store import VectorStore
 
 
+@unittest.skipUnless(os.getenv("S02_QDRANT_TESTS") == "1", "explicit isolated Qdrant test required")
 class VectorTests(unittest.TestCase):
     def setUp(self):
         self.alias = "s02test_" + uuid4().hex[:12]

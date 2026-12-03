@@ -74,3 +74,15 @@ async def scan_news(db: AsyncSession, after_id: int = 0, limit: int = 100):
         select(News).where(News.id > after_id).order_by(News.id).limit(limit)
     )
     return result.scalars().all()
+
+
+async def get_news_epoch_rows(db: AsyncSession, news_ids):
+    """Read TIMESTAMP instants independently of the connection's display time zone."""
+    if not isinstance(news_ids, (list, tuple)) or len(news_ids) > 1000:
+        raise ValueError("news_ids must contain at most 1000 ids")
+    if any(type(value) is not int or value <= 0 for value in news_ids):
+        raise ValueError("Invalid news id")
+    result = await db.execute(
+        select(News, func.unix_timestamp(News.publish_time)).where(News.id.in_(news_ids))
+    )
+    return result.all()
