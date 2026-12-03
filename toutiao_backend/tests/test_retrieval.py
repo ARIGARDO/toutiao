@@ -70,6 +70,7 @@ class BranchTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(result['status'], 'ok')
                 self.assertEqual([p['payload']['news_id'] for p in result['evidence']], [1])
                 self.assertEqual(result['strategy'], mode)
+                self.assertGreaterEqual(result['timings']['validation_final_seconds'], 0)
                 if mode == 'hybrid_rerank':
                     self.assertEqual(result['evidence'][0]['rerank_score'], 0.75)
                     self.assertEqual(result['evidence'][0]['rank'], 1)

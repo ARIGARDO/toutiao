@@ -81,12 +81,14 @@ class RetrievalService:
         if type(top_k) is not int or not 1 <= top_k <= 5:
             raise ValueError('top_k must be an integer in 1–5')
         started = perf_counter()
+        timings = {}
         dense = lexical = None
         vector = None
         rerank_scores = {}
         warnings = []
         counts = {}
         if mode != 'bm25':
+            stage_started = perf_counter()
             try:
                 dense, vector = await self._inference(self.branches.dense(
                     query, criteria=criteria, with_vector=True))
@@ -95,7 +97,10 @@ class RetrievalService:
                 if mode == 'dense':
                     raise
                 warnings.append('dense_unavailable')
+            finally:
+                timings['dense_seconds'] = perf_counter() - stage_started
         if mode != 'dense':
+            stage_started = perf_counter()
             try:
                 lexical = await self.branches.lexical(query, criteria=criteria)
                 counts['bm25'] = len(lexical)
@@ -103,6 +108,8 @@ class RetrievalService:
                 if mode == 'bm25':
                     raise
                 warnings.append('bm25_unavailable')
+            finally:
+                timings['bm25_seconds'] = perf_counter() - stage_started
         if dense is None and lexical is None:
             raise RuntimeError('All retrieval branches unavailable')
         strategy = mode
@@ -114,6 +121,7 @@ class RetrievalService:
             strategy = 'dense'
         elif mode in {'hybrid', 'hybrid_rerank'}:
             # Qdrant is the authority for both inner lexical and outer two-way RRF.
+            stage_started = perf_counter()
             dense_branch = models.Prefetch(query=vector, filter=criteria, limit=30)
             lexical_branch = self.branches.lexical_prefetch(query, criteria, 30)
             response = await asyncio.to_thread(
@@ -122,14 +130,18 @@ class RetrievalService:
                 query=models.FusionQuery(fusion=models.Fusion.RRF), query_filter=criteria,
                 limit=20, with_payload=True)
             points = response.points
+            timings['fusion_seconds'] = perf_counter() - stage_started
         else:
             points = dense if mode == 'dense' else lexical
         # Duplicate IDs cannot inflate evidence or consume the reranker budget.
         points = list({point.id: point for point in points}.values())[:20]
         counts['fused'] = len(points)
+        stage_started = perf_counter()
         points = await self.validator.valid_points(points)
+        timings['validation_before_seconds'] = perf_counter() - stage_started
         counts['valid_before_rerank'] = len(points)
         if mode == 'hybrid_rerank' and points:
+            stage_started = perf_counter()
             try:
                 scores = await self._inference(self.reranker.infer([
                     (query, point.payload['encoded_text']) for point in points]))
@@ -141,10 +153,15 @@ class RetrievalService:
             except Exception:
                 warnings.append('reranker_unavailable')
                 strategy = 'hybrid' if dense is not None and lexical is not None else strategy
+            finally:
+                timings['rerank_seconds'] = perf_counter() - stage_started
+        stage_started = perf_counter()
         points = await self.validator.valid_points(points[:top_k])
+        timings['validation_final_seconds'] = perf_counter() - stage_started
         counts['returned'] = len(points)
         return {'status': 'ok' if points else 'no_evidence', 'strategy': strategy,
                 'warnings': warnings, 'counts': counts,
+                'timings': timings,
                 'elapsed_seconds': perf_counter() - started,
                 'index_version': self.branches.store.version,
                 'pipeline_identity': self.branches.store.identity,

@@ -23,6 +23,7 @@ class CoordinatorTests(IsolatedAsyncioTestCase):
         result = await self.coordinator.search('2023年报道 星海 A123', now=NOW, rewrite=True,
                                                news_id=3, category_id=2)
         self.assertEqual(result['retrieval_count'], 2)
+        self.assertEqual([item['query_source'] for item in result['attempts']], ['rewritten', 'original'])
         calls = self.retrieval.search.await_args_list
         self.assertEqual(calls[1].args[0], '2023年报道 星海 A123')
         self.assertEqual(calls[0].kwargs['criteria'], calls[1].kwargs['criteria'])

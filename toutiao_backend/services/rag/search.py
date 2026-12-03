@@ -2,6 +2,7 @@
 import asyncio
 import re
 from datetime import datetime, timezone
+from time import perf_counter
 from qdrant_client import models
 from .query_analysis import analyze_query
 from .retrieval import SearchBranches, RetrievalService
@@ -37,6 +38,7 @@ class SearchCoordinator:
 
     async def search(self, query, *, now, mode='hybrid_rerank', top_k=5,
                      news_id=None, category_id=None, rewrite=False, model_id=None):
+        started = perf_counter()
         SearchBranches.validate(query, 30)
         if mode not in RetrievalService.MODES or type(top_k) is not int or not 1 <= top_k <= 5:
             raise ValueError('Invalid mode or top_k')
@@ -61,7 +63,9 @@ class SearchCoordinator:
         if time.kind == 'clarify':
             return {'status': 'clarification_required', 'reason': 'time_ambiguous', 'evidence': []}
         try:
+            coverage_started = perf_counter()
             low, high = await self.coverage()
+            coverage_seconds = perf_counter() - coverage_started
         except Exception:
             return {'status': 'service_error', 'reason': 'coverage_unavailable', 'evidence': []}
         coverage = {'start': low.isoformat() if low else None,
@@ -85,15 +89,25 @@ class SearchCoordinator:
         analysis = await analyze_query(original, manager=self.manager, rewrite=rewrite, model_id=model_id)
         try:
             result = await self.retrieval.search(analysis.query, mode=mode, criteria=criteria, top_k=top_k)
+            attempts = [{'query_source': 'rewritten' if analysis.query != original else 'original',
+                         'status': result['status'], 'strategy': result.get('strategy'),
+                         'counts': result.get('counts'), 'timings': result.get('timings'),
+                         'warnings': result.get('warnings', [])}]
             searches = 1
             # A single original-query fallback supplies a concrete alternative direction.
             if not result['evidence'] and analysis.query != original:
                 result = await self.retrieval.search(original, mode=mode, criteria=criteria, top_k=top_k)
+                attempts.append({'query_source': 'original', 'status': result['status'],
+                                 'strategy': result.get('strategy'), 'counts': result.get('counts'),
+                                 'timings': result.get('timings'), 'warnings': result.get('warnings', [])})
                 searches = 2
             result.update(coverage=coverage, coverage_status=coverage_status,
                           intent='current_news' if news_id else 'news',
                           time_kind=time.kind, time_source=time.source,
                           rewrite_status=analysis.rewrite_status, retrieval_count=searches)
+            result['attempts'] = attempts
+            result['coverage_seconds'] = coverage_seconds
+            result['total_seconds'] = perf_counter() - started
             return result
         except Exception:
             return {'status': 'service_error', 'reason': 'retrieval_unavailable',
