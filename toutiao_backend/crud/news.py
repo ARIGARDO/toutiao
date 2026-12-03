@@ -62,3 +62,15 @@ async def get_related_news(db: AsyncSession, news_id: int, category_id: int, lim
         "author": news_detail.author,
         "views": news_detail.views
     } for news_detail in related_news]
+
+
+async def scan_news(db: AsyncSession, after_id: int = 0, limit: int = 100):
+    """Stable, side-effect-free keyset pagination across categories."""
+    if type(after_id) is not int or after_id < 0:
+        raise ValueError("after_id must be a nonnegative integer")
+    if type(limit) is not int or not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
+    result = await db.execute(
+        select(News).where(News.id > after_id).order_by(News.id).limit(limit)
+    )
+    return result.scalars().all()
