@@ -1,0 +1,13 @@
+# S05 离线评估准备
+
+本工具仅验证 JSONL 数据及重算已有预测，不运行模型、不采集新闻、不调用 RAGAS，也不构成正式评估。正式评估前必须完成 C65、逐题人工核验并冻结数据，再取得单次费用授权。
+
+数据每行一个对象：id、question、category、event_group、dataset_version、split（development/test）、answerable、reference_answer、time_condition、evidence（news_id、evidence_id、start、end、grade 0–3）、review_status、reviewer。review_status 默认为 candidate；人工核验时对照来源修订、位置、事实、时间和可回答性，记录真实审核人后方可设置 verified。同一事件组不得跨 split，不得把候选题称作人工核验完成；此校验不能检测跨事件的近重复，也不能证明审核人实际完成核验。多轮及完整版本冻结功能尚未实现。
+
+预测 JSONL 每行包含 id、status（ok/error/timeout），ok 还包含按排名排列的 news_ids（整数）及 evidence_ids（字符串）。调用 `python -m evaluation.runner --cases cases.jsonl --predictions predictions.jsonl --output results.jsonl`，输出文件必须不存在。缺失和失败保留状态。指标在去重后按 K 截断，precision 采用固定 K 分母，未标注默认为零并单独统计；recall 是已标注相关项召回而非全语料召回；无正例的指标为 null，不替代拒答评估。新闻级相关度取同一新闻证据的最高等级，NDCG 使用 2^grade−1。没有语义判分或聚合报告。
+
+`evaluation.estimate.estimate_cost` 仅按调用者提供的次数、每次输入/输出 token 和每百万 token 的双方价格计算 Decimal；缺价格返回 None，货币、重试次数及真实 token 用量须另行注明，不能以估算代替供应商报价。
+
+多轮候选可以附加 turns 列表（每轮 question、answerable、reference_answer），当前证据仍以题目级标注，尚不支持逐轮引用和多轮检索度量；不可将该字段视作多轮评估已完成。`estimate_batch` 逐次计算输入输出 token 的费用并汇总，可将追问、改写及评审分别列入；未知价格保持未知。
+
+`ragas_adapter.evaluate_with_ragas` 是注入式接口，不安装、初始化或调用真实 RAGAS，亦不选择供应商；只有调用方传入 evaluator 且显式提供 authorized=True 才会调用，测试仅注入 mock。该布尔参数不是 C65、人工核验或费用许可的证明；正式执行必须由操作流程另行核实。尚未验证实际 RAGAS 版本兼容性、评分字段和真实成本。
