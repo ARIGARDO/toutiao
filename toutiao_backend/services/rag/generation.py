@@ -1,13 +1,16 @@
 """Evidence-only generation; deterministic reference checks are not fact checking."""
 import html
 import json
+import logging
 import re
 from contextlib import aclosing
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from typing import Literal
 from .budget import ConservativeCounter
 from .evidence import EvidenceRegistry
 from services.memory import MemoryService
+
+logger=logging.getLogger(__name__)
 
 
 class AnswerDraft(BaseModel):
@@ -126,6 +129,7 @@ class GenerationService:
         schema=self.counter.text(json.dumps(AnswerDraft.model_json_schema(),ensure_ascii=False)) + 64
         if counted.tokens+schema+actual_output_reserve+safety_tokens>limit:
             raise ValueError('generation input exceeds application budget')
+        raw=''
         try:
             if on_delta is None:
                 generated=await self.manager.structured(messages,AnswerDraft,model_id=model_id)
@@ -152,7 +156,16 @@ class GenerationService:
                 draft=AnswerDraft.model_validate_json(raw)
                 from types import SimpleNamespace
                 generated=SimpleNamespace(usage=usage,usage_source=usage_source)
-        except Exception:
+        except Exception as error:
+            # Never log model output, source text, credentials, or exception messages.
+            errors=(error.errors(include_input=False,include_context=False,include_url=False)
+                    if isinstance(error,ValidationError) else [])
+            detail=errors[0]['type'] if errors else 'not_available'
+            logger.warning('answer generation failed category=%s validation=%s',type(error).__name__,detail)
+            if on_delta is not None and isinstance(error,ValidationError) and detail=='json_invalid':
+                value=raw.strip()
+                logger.warning('answer stream shape empty=%s fenced=%s object_start=%s object_end=%s',
+                               not value,value.startswith('```'),value.startswith('{'),value.endswith('}'))
             return {'status':'service_error','answer':'','citations':[],
                     'render_as':'text','semantic_verification':'not_performed'}
         checked=registry.check(draft.answer)

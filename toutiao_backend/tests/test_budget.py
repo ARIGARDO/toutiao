@@ -3,6 +3,29 @@ from services.rag.budget import ConservativeCounter, allocate_budget
 
 
 class BudgetTests(unittest.TestCase):
+    def test_unicode_envelopes_and_schema_are_explicit_estimates(self):
+        counter=ConservativeCounter()
+        values=['中文','English','12345','😀','a\u0301']
+        messages=[{'role':'user','content':value} for value in values]
+        result=counter.messages(messages)
+        self.assertEqual(result.tokens,64+64*len(values)+sum(len(value.encode('utf-8')) for value in values))
+        self.assertFalse(result.exact)
+        plain=allocate_budget('系统','提问',tool_schema='')
+        schema=allocate_budget('系统','提问',tool_schema='{"type":"object"}')
+        self.assertEqual(schema.fixed_tokens-plain.fixed_tokens,len('{"type":"object"}'.encode()))
+        self.assertEqual(schema.evidence_tokens,plain.evidence_tokens-len('{"type":"object"}'.encode()))
+
+    def test_capacity_and_exact_fixed_boundary(self):
+        base=allocate_budget('s','q',model_capacity=10000,output_tokens=1,safety_tokens=0,history_cap=0)
+        self.assertEqual(base.effective_limit,8192)
+        capacity=base.fixed_tokens+1
+        exact=allocate_budget('s','q',model_capacity=capacity,output_tokens=1,safety_tokens=0,history_cap=0)
+        self.assertEqual(exact.evidence_tokens,0)
+        with self.assertRaises(ValueError):
+            allocate_budget('s','q',model_capacity=capacity-1,output_tokens=1,safety_tokens=0)
+        with self.assertRaises(ValueError):
+            allocate_budget('s','😀'*3000,model_capacity=8192)
+
     def test_calibrated_estimator_and_dynamic_allocation(self):
         counter=ConservativeCounter()
         self.assertEqual(counter.messages([{'role':'user','content':'中'}]).tokens, 131)
