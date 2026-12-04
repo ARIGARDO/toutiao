@@ -128,10 +128,10 @@ async def list_conversations(user:User=Depends(ai_user)):
 @router.get('/conversations/{conversation_id}')
 async def read_conversation(conversation_id:str,user:User=Depends(ai_user)):
     try:
-        history=await ConversationStore(AsyncSessionLocal).history(user.id,conversation_id)
+        history=await ConversationStore(AsyncSessionLocal).history(user.id,conversation_id,detailed=True)
     except (LookupError,ValueError):
         raise HTTPException(404,'会话不存在') from None
-    return {'messages':[{'id':i,'sequence':n,'role':role,'content':content} for i,n,role,content in history]}
+    return {'messages':history}
 
 
 @router.patch('/conversations/{conversation_id}')

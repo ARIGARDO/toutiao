@@ -151,6 +151,10 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(answer['memory_status'],'summarized')
             manager.generate.assert_awaited_once()
             self.assertEqual(answer['citations'][0].news_id,1)
+            detailed=await history_store.history(1,conversation,detailed=True)
+            self.assertEqual(detailed[-1]['answer_version_id'],answer['answer_version_id'])
+            self.assertEqual(detailed[-1]['citations'][0]['label'],'E1')
+            self.assertEqual(detailed[-1]['citations'][0]['source_status'],'unknown')
             async with sessions() as session:
                 saved=(await session.execute(select(CitationSnapshot).where(
                     CitationSnapshot.answer_version_id==answer['answer_version_id']))).scalar_one()

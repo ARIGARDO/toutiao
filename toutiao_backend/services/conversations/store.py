@@ -77,7 +77,7 @@ class ConversationStore:
                                           status='completed', model_id=conversation.model_id))
             return row.id
 
-    async def history(self, user_id, conversation_id):
+    async def history(self, user_id, conversation_id, *, detailed=False):
         async with self.sessions() as session:
             conversation = await self._owned(session, user_id, conversation_id)
             rows = (await session.execute(select(ChatMessage).where(
@@ -88,8 +88,24 @@ class ConversationStore:
                 versions = (await session.execute(select(AnswerVersion).where(
                     AnswerVersion.message_id.in_(answer_ids), AnswerVersion.status == 'completed')
                     .order_by(AnswerVersion.version))).scalars().all()
-                latest = {v.message_id: v.content for v in versions}
-            return [(r.id, r.sequence, r.role, latest.get(r.id, r.content)) for r in rows]
+                latest = {v.message_id: v for v in versions}
+            if not detailed:
+                return [(r.id, r.sequence, r.role, latest[r.id].content if r.id in latest else r.content) for r in rows]
+            citations={}
+            version_ids=[version.id for version in latest.values()]
+            if version_ids:
+                snapshots=(await session.execute(select(CitationSnapshot).where(
+                    CitationSnapshot.answer_version_id.in_(version_ids)).order_by(CitationSnapshot.label))).scalars().all()
+                for item in snapshots:
+                    citations.setdefault(item.answer_version_id,[]).append({
+                        'label':item.label,'news_id':item.news_id,'title':item.title,
+                        'publish_time':item.publish_time.isoformat()+'Z' if item.publish_time else None,
+                        'text':item.text,'start':item.start,'end':item.end,
+                        'source_status':'unknown','snapshot':True})
+            return [{'id':r.id,'sequence':r.sequence,'role':r.role,
+                     'content':latest[r.id].content if r.id in latest else r.content,
+                     'answer_version_id':latest[r.id].id if r.id in latest else None,
+                     'citations':citations.get(latest[r.id].id,[]) if r.id in latest else []} for r in rows]
 
     async def state(self, user_id, conversation_id):
         async with self.sessions() as session:
