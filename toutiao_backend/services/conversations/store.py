@@ -25,14 +25,19 @@ class ConversationStore:
     async def _complete_request(session,user_id,conversation_id,request_id,version_id):
         if request_id is None:
             return
+        from services.chat.guard import check_request
+        check_request(request_id)
         from models.chat_request import ChatRequestState
         row=(await session.execute(select(ChatRequestState).where(
             ChatRequestState.id==request_id,ChatRequestState.user_id==user_id,
             ChatRequestState.conversation_id==conversation_id).with_for_update())).scalar_one_or_none()
         if row is None or row.status!='generating':
             raise RuntimeError('request is not generating')
+        check_request(request_id)
         row.status='completed'
         row.answer_version_id=version_id
+        from services.chat.guard import begin_commit
+        begin_commit(request_id)
 
     async def _owned(self, session, user_id, conversation_id, *, lock=False):
         _id(user_id)

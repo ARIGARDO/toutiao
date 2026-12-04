@@ -1,15 +1,30 @@
 """S05 authenticated AI model and conversation management endpoints."""
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
-from config.db_conf import AsyncSessionLocal
+from config.db_conf import AsyncSessionLocal,get_db
 from config.llm_conf import load_model_settings, ModelConfigError
 from models.conversation import Conversation
 from models.users import User
 from services.conversations.store import ConversationStore
+from services.chat.requests import RequestStore
 from utils.auth import get_current_user
 
 router=APIRouter(prefix='/api/v1/ai',tags=['ai-v1'])
+
+
+async def ai_user(authorization: str | None=Header(default=None,alias='Authorization'),db=Depends(get_db)):
+    if not authorization or not authorization.strip():
+        raise HTTPException(401,'需要登录')
+    return await get_current_user(authorization=authorization,db=db)
+
+
+@router.get('/requests/{request_id}')
+async def read_request(request_id:str,user:User=Depends(ai_user)):
+    try:
+        return await RequestStore(AsyncSessionLocal).read(user.id,request_id)
+    except LookupError:
+        raise HTTPException(404,'请求不存在') from None
 
 
 class CreateConversation(BaseModel):
@@ -37,7 +52,7 @@ def verified_model(settings,model_id):
 
 
 @router.get('/models')
-async def models_list(user: User=Depends(get_current_user)):
+async def models_list(user: User=Depends(ai_user)):
     try:
         settings=load_model_settings()
         selected=verified_model(settings,'agnes-flash')
@@ -50,7 +65,7 @@ async def models_list(user: User=Depends(get_current_user)):
 
 
 @router.post('/conversations',status_code=201)
-async def create_conversation(body:CreateConversation,user:User=Depends(get_current_user)):
+async def create_conversation(body:CreateConversation,user:User=Depends(ai_user)):
     try:
         settings=load_model_settings()
     except ModelConfigError:
@@ -64,7 +79,7 @@ async def create_conversation(body:CreateConversation,user:User=Depends(get_curr
 
 
 @router.get('/conversations')
-async def list_conversations(user:User=Depends(get_current_user)):
+async def list_conversations(user:User=Depends(ai_user)):
     async with AsyncSessionLocal() as session:
         rows=(await session.execute(select(Conversation).where(Conversation.user_id==user.id)
               .order_by(Conversation.created_at.desc(),Conversation.id.desc()).limit(100))).scalars().all()
@@ -73,7 +88,7 @@ async def list_conversations(user:User=Depends(get_current_user)):
 
 
 @router.get('/conversations/{conversation_id}')
-async def read_conversation(conversation_id:str,user:User=Depends(get_current_user)):
+async def read_conversation(conversation_id:str,user:User=Depends(ai_user)):
     try:
         history=await ConversationStore(AsyncSessionLocal).history(user.id,conversation_id)
     except (LookupError,ValueError):
@@ -82,7 +97,7 @@ async def read_conversation(conversation_id:str,user:User=Depends(get_current_us
 
 
 @router.patch('/conversations/{conversation_id}')
-async def rename_conversation(conversation_id:str,body:RenameConversation,user:User=Depends(get_current_user)):
+async def rename_conversation(conversation_id:str,body:RenameConversation,user:User=Depends(ai_user)):
     try:
         await ConversationStore(AsyncSessionLocal).rename(user.id,conversation_id,body.title)
     except LookupError:
@@ -93,7 +108,7 @@ async def rename_conversation(conversation_id:str,body:RenameConversation,user:U
 
 
 @router.delete('/conversations/{conversation_id}',status_code=204)
-async def delete_conversation(conversation_id:str,user:User=Depends(get_current_user)):
+async def delete_conversation(conversation_id:str,user:User=Depends(ai_user)):
     try:
         await ConversationStore(AsyncSessionLocal).remove(user.id,conversation_id)
     except (LookupError,ValueError):

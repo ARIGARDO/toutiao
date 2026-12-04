@@ -26,6 +26,7 @@ class RedisTests(unittest.IsolatedAsyncioTestCase):
         limiter=ChatLimiter(client,rate=2,global_limit=2,namespace=namespace)
         try:
             acquired=await limiter.acquire(1,'a'*16)
+            await limiter.renew(acquired)
             with self.assertRaises(AdmissionRejected) as error:
                 await limiter.acquire(1,'a'*16)
             self.assertEqual(error.exception.code,'duplicate')
@@ -37,6 +38,9 @@ class RedisTests(unittest.IsolatedAsyncioTestCase):
                 await limiter.acquire(3,'d'*16)
             self.assertEqual(error.exception.code,'global_busy')
             await limiter.release(acquired)
+            with self.assertRaises(AdmissionRejected) as error:
+                await limiter.renew(acquired)
+            self.assertEqual(error.exception.code,'lease_lost')
             third=await limiter.acquire(1,'b'*16)
             await limiter.release(third)
             with self.assertRaises(AdmissionRejected) as error:
@@ -48,6 +52,13 @@ class RedisTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sum(isinstance(x,AdmissionRejected) and x.code=='user_busy' for x in results),1)
             for value in results:
                 if not isinstance(value,Exception): await limiter.release(value)
+            stale=await limiter.acquire(5,'p'*16)
+            await client.delete(stale.user_key)  # Simulate loss of this lease only.
+            fresh=await limiter.acquire(5,'q'*16)
+            with self.assertRaises(AdmissionRejected): await limiter.renew(stale)
+            await limiter.release(stale)
+            self.assertEqual(await client.get(fresh.user_key),fresh.token)
+            await limiter.release(fresh)
             longer=ChatLimiter(client,lease_ms=400000,namespace=namespace)
             shorter=ChatLimiter(client,lease_ms=180000,namespace=namespace)
             long_slot=await longer.acquire(10,'l'*16)

@@ -29,6 +29,18 @@ redis.call('ZREM', KEYS[2], ARGV[1])
 return 1
 '''
 
+RENEW = r'''
+local now = redis.call('TIME')
+local ms = now[1] * 1000 + math.floor(now[2] / 1000)
+local score = redis.call('ZSCORE', KEYS[2], ARGV[1])
+if redis.call('GET', KEYS[1]) ~= ARGV[1] or not score or tonumber(score) <= ms then return 0 end
+redis.call('PEXPIRE', KEYS[1], ARGV[2])
+redis.call('ZADD', KEYS[2], ms + tonumber(ARGV[2]), ARGV[1])
+local latest = redis.call('ZRANGE', KEYS[2], -1, -1, 'WITHSCORES')
+redis.call('PEXPIRE', KEYS[2], math.max(1, math.ceil(tonumber(latest[2]) - ms)))
+return 1
+'''
+
 
 @dataclass(frozen=True)
 class Admission:
@@ -78,3 +90,12 @@ class ChatLimiter:
         except Exception:
             # Expiring leases prevent permanent resource leaks when Redis fails.
             raise AdmissionRejected('limiter_unavailable') from None
+
+    async def renew(self,admission):
+        try:
+            renewed=await self.redis.eval(RENEW,2,admission.user_key,f'{self.namespace}:global',
+                                          admission.token,self.lease_ms)
+        except Exception:
+            raise AdmissionRejected('limiter_unavailable') from None
+        if renewed!=1:
+            raise AdmissionRejected('lease_lost')

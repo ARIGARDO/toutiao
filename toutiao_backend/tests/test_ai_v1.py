@@ -5,18 +5,20 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from datetime import datetime,timedelta
 import httpx
 import pymysql
 from dotenv import dotenv_values
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
-from config.db_conf import async_engine
-from models.users import Base,User
+from config.db_conf import async_engine,get_db
+from models.users import Base,User,UserToken
 from models.conversation import Conversation
-from routers.ai_v1 import router,verified_model
+from routers.ai_v1 import router,verified_model,ai_user
 from fastapi import HTTPException
 from tests.test_llm_conf import settings_data,settings
 from utils.auth import get_current_user
+from services.chat.requests import RequestStore
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -44,7 +46,7 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
         app=FastAPI(); app.include_router(router)
         actor={'id':1}
         async def user(): return User(id=actor['id'])
-        app.dependency_overrides[get_current_user]=user
+        app.dependency_overrides[ai_user]=user
         selected=SimpleNamespace(id='agnes-flash',model='agnes-3.0-flash',label='Agnes',
             capabilities=SimpleNamespace(streaming=True,structured_output=True,structured_method='json_schema',token_counter='unknown'))
         settings=SimpleNamespace(select=lambda _:selected)
@@ -53,6 +55,8 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
             async with sessions.begin() as session:
                 session.add_all([User(id=1,username='api1',password='test',phone='1'),
                                  User(id=2,username='api2',password='test',phone='2')])
+                await session.flush()
+                session.add(UserToken(user_id=1,token='synthetic-s05-token',expires_at=datetime.now()+timedelta(hours=1)))
             with patch('routers.ai_v1.AsyncSessionLocal',sessions),patch('routers.ai_v1.load_model_settings',return_value=settings):
                 async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test') as client:
                     self.assertEqual((await client.post('/api/v1/ai/conversations',json={'title':'测试','model_id':'unverified'})).status_code,400)
@@ -62,14 +66,24 @@ class ApiTests(unittest.IsolatedAsyncioTestCase):
                     selected.capabilities.structured_output=True
                     r=await client.post('/api/v1/ai/conversations',json={'title':'测试','model_id':'agnes-flash'})
                     self.assertEqual(r.status_code,201); conversation=r.json()['id']
+                    request=await RequestStore(sessions).claim(1,conversation,'k'*16,{'operation':'test'})
+                    self.assertEqual((await client.get('/api/v1/ai/requests/'+request['id'])).json()['status'],'pending')
                     self.assertEqual(len((await client.get('/api/v1/ai/conversations')).json()['conversations']),1)
                     actor['id']=2
+                    self.assertEqual((await client.get('/api/v1/ai/requests/'+request['id'])).status_code,404)
                     self.assertEqual((await client.get('/api/v1/ai/conversations/'+conversation)).status_code,404)
                     self.assertEqual((await client.patch('/api/v1/ai/conversations/'+conversation,json={'title':'越权'})).status_code,404)
                     self.assertEqual((await client.delete('/api/v1/ai/conversations/'+conversation)).status_code,404)
                     actor['id']=1
                     self.assertEqual((await client.patch('/api/v1/ai/conversations/'+conversation,json={'title':'新标题'})).status_code,200)
                     self.assertEqual((await client.delete('/api/v1/ai/conversations/'+conversation)).status_code,204)
+                    del app.dependency_overrides[ai_user]
+                    async def database():
+                        async with sessions() as session: yield session
+                    app.dependency_overrides[get_db]=database
+                    self.assertEqual((await client.get('/api/v1/ai/conversations')).status_code,401)
+                    self.assertEqual((await client.get('/api/v1/ai/conversations',headers={'Authorization':'invalid'})).status_code,401)
+                    self.assertEqual((await client.get('/api/v1/ai/conversations',headers={'Authorization':'synthetic-s05-token'})).status_code,200)
         finally:
             await engine.dispose()
             with connection.cursor() as cursor: cursor.execute(f'DROP DATABASE {name}')

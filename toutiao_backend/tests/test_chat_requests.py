@@ -3,6 +3,8 @@ import asyncio,os,unittest
 from pathlib import Path
 from uuid import uuid4
 from types import SimpleNamespace
+from unittest.mock import patch
+from sqlalchemy import text
 import pymysql
 from dotenv import dotenv_values
 from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
@@ -12,6 +14,9 @@ from models.users import Base,User
 from models.chat_request import ChatRequestState
 from services.chat.requests import RequestStore,RequestConflict
 from services.conversations.store import ConversationStore
+from services.chat.execution import ChatExecution,OutcomeUnknown
+from tests.test_chat_execution import Limiter
+from services.chat.guard import RequestGuard,guard_scope
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -45,16 +50,19 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             turn=await conversations.begin_turn(1,first,'测试',SimpleNamespace(select=lambda _:None),request_scope={})
             active=await service.claim(1,first,'z'*16,{'operation':'answer','question':'测试'})
             await service.transition(1,active['id'],'pending','generating')
-            with self.assertRaises(RuntimeError):
-                await conversations.commit_answer(1,first,turn,'回答',[],request_id='f'*32)
+            with guard_scope(RequestGuard(active['id'])):
+                with self.assertRaises(RuntimeError):
+                    await conversations.commit_answer(1,first,turn,'回答',[],request_id='f'*32)
             self.assertEqual(len(await conversations.history(1,first)),1)
-            answer=await conversations.commit_answer(1,first,turn,'回答',[],request_id=active['id'])
+            with guard_scope(RequestGuard(active['id'])):
+                answer=await conversations.commit_answer(1,first,turn,'回答',[],request_id=active['id'])
             async with sessions() as session:
                 row=await session.get(ChatRequestState,active['id'])
                 self.assertEqual(row.status,'completed')
                 self.assertEqual(row.answer_version_id,answer['answer_version_id'])
             async with engine.begin() as db:
                 await db.exec_driver_sql('ALTER TABLE ai_chat_request DROP COLUMN answer_version_id')
+                await db.exec_driver_sql('ALTER TABLE ai_chat_request DROP COLUMN result_code')
                 await ensure_schema(db)
                 await ensure_schema(db)
             async with sessions() as session:
@@ -63,6 +71,81 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(row.answer_version_id)
             duplicate=await service.claim(1,first,'z'*16,{'operation':'answer','question':'测试'})
             self.assertEqual(duplicate['status'],'completed_unlinked')
+            empty=await service.claim(1,first,'n'*16,{'question':'无结果'})
+            await service.transition(1,empty['id'],'pending','generating')
+            await service.finish_without_answer(1,empty['id'],'no_evidence')
+            self.assertEqual((await service.claim(1,first,'n'*16,{'question':'无结果'}))['result_code'],'no_evidence')
+            crashed=await service.claim(1,first,'q'*16,{'operation':'answer','question':'中断'})
+            await service.transition(1,crashed['id'],'pending','generating')
+            await service.heartbeat(1,crashed['id'])
+            self.assertEqual((await service.read(1,crashed['id']))['status'],'generating')
+            with self.assertRaises(LookupError): await service.read(2,crashed['id'])
+            async with sessions.begin() as session:
+                await session.execute(text('UPDATE ai_chat_request SET updated_at=UTC_TIMESTAMP() - INTERVAL 301 SECOND WHERE id=:id'),
+                                      {'id':crashed['id']})
+            self.assertEqual((await service.read(1,crashed['id']))['status'],'interrupted')
+            with self.assertRaises(RequestConflict): await service.heartbeat(1,crashed['id'])
+            observed=[]
+            async def slow_completion(request_id):
+                turn=await conversations.begin_turn(1,second,'另一个问题',SimpleNamespace(select=lambda _:None),request_scope={})
+                try: await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    try:
+                        await conversations.commit_answer(1,second,turn,'过期答案',[],request_id=request_id)
+                    except RuntimeError:
+                        observed.append('fenced')
+                    raise
+            execution=ChatExecution(service,Limiter(),deadline=1,heartbeat_interval=1)
+            with self.assertRaises(TimeoutError):
+                await execution.run(1,second,'t'*16,{'operation':'answer'},slow_completion)
+            self.assertEqual(observed,['fenced'])
+            self.assertEqual(len(await conversations.history(1,second)),1)
+            third=await conversations.create(1,'数据库恢复','model')
+            class UnavailableRead:
+                claim=service.claim
+                transition=service.transition
+                heartbeat=service.heartbeat
+                async def read(self,*args,**kwargs): raise ConnectionError('synthetic outage')
+            late=[]
+            async def outage_completion(request_id):
+                turn=await conversations.begin_turn(1,third,'模拟故障',SimpleNamespace(select=lambda _:None),request_scope={})
+                try: await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    try:
+                        await conversations.commit_answer(1,third,turn,'不应提交',[],request_id=request_id)
+                    except RuntimeError:
+                        late.append('guarded')
+                    raise
+            with self.assertRaises(TimeoutError):
+                await ChatExecution(UnavailableRead(),Limiter(),deadline=1,heartbeat_interval=1).run(
+                    1,third,'u'*16,{'operation':'answer'},outage_completion)
+            self.assertEqual(late,['guarded'])
+            self.assertEqual(len(await conversations.history(1,third)),1)
+            fourth=await conversations.create(1,'提交响应丢失','model')
+            async def acknowledged_then_error(request_id):
+                turn=await conversations.begin_turn(1,fourth,'测试',SimpleNamespace(select=lambda _:None),request_scope={})
+                await conversations.commit_answer(1,fourth,turn,'已提交',[],request_id=request_id)
+                raise ConnectionError('simulated lost response after committed transaction')
+            with self.assertRaises(OutcomeUnknown) as unknown:
+                await ChatExecution(service,Limiter(),deadline=2,heartbeat_interval=1).run(
+                    1,fourth,'v'*16,{'operation':'answer'},acknowledged_then_error)
+            self.assertEqual(unknown.exception.state['status'],'completed')
+            self.assertIsNotNone(unknown.exception.state['answer_version_id'])
+            self.assertEqual(len(await conversations.history(1,fourth)),2)
+            fifth=await conversations.create(1,'提交期间取消','model')
+            complete=conversations._complete_request
+            async def delay_completion(*args):
+                await complete(*args)
+                await asyncio.sleep(10)
+            async def during_commit(request_id):
+                turn=await conversations.begin_turn(1,fifth,'测试',SimpleNamespace(select=lambda _:None),request_scope={})
+                return await conversations.commit_answer(1,fifth,turn,'不确定答案',[],request_id=request_id)
+            with patch.object(conversations,'_complete_request',side_effect=delay_completion):
+                with self.assertRaises(OutcomeUnknown) as unknown:
+                    await ChatExecution(service,Limiter(),deadline=1,heartbeat_interval=1).run(
+                        1,fifth,'w'*16,{'operation':'answer'},during_commit)
+            self.assertEqual(unknown.exception.state['status'],'generating')
+            self.assertEqual(len(await conversations.history(1,fifth)),1)
         finally:
             await engine.dispose()
             with conn.cursor() as c: c.execute(f'DROP DATABASE {name}')

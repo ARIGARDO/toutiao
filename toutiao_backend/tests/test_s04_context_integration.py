@@ -34,6 +34,10 @@ from services.conversations.store import ConversationStore
 from sqlalchemy import func, select
 from models.conversation import ChatMessage, ConversationSummary
 from fastapi import HTTPException
+from services.chat.execution import ChatExecution
+from services.chat.requests import RequestStore
+from services.chat.limits import ChatLimiter
+import redis.asyncio as redis
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -98,6 +102,25 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
                 await history_store.append(1,conversation,'user',f'历史问题{i}'+('人工测试'*5))
                 await history_store.append(1,conversation,'assistant',f'历史回答{i}'+('人工测试'*5))
             answer_service=AnswerService(sessions,manager,search)
+            if os.getenv('S05_REDIS_TESTS')=='1':
+                client=redis.Redis(host='127.0.0.1',port=6379,decode_responses=True)
+                namespace='s05chain:'+uuid4().hex
+                try:
+                    chained=await ConversationStore(sessions).create(1,'请求绑定','synthetic-model')
+                    execution=ChatExecution(RequestStore(sessions),ChatLimiter(client,namespace=namespace))
+                    payload={'operation':'answer','question':'A123','news_id':1,'model_id':'synthetic-model'}
+                    async def operation(request_id):
+                        return await answer_service.answer('synthetic-token-1',chained,
+                            {'question':'A123','news_id':1},request_id=request_id)
+                    completed=await execution.run(1,chained,'s05-e2e-key-00001',payload,operation)
+                    self.assertEqual(completed['state']['status'],'completed')
+                    self.assertEqual(completed['state']['answer_version_id'],completed['result']['answer_version_id'])
+                    duplicate=await execution.run(1,chained,'s05-e2e-key-00001',payload,operation)
+                    self.assertTrue(duplicate['duplicate'])
+                    self.assertEqual(duplicate['answer_version_id'],completed['result']['answer_version_id'])
+                finally:
+                    async for key in client.scan_iter(match=namespace+':*'): await client.delete(key)
+                    await client.aclose()
             with self.assertRaises(HTTPException):
                 await answer_service.answer('invalid-token',conversation,{'question':'A123'})
             with self.assertRaises(LookupError):
@@ -110,7 +133,8 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             manager.generate.assert_awaited_once()
             self.assertEqual(answer['citations'][0].news_id,1)
             async with sessions() as session:
-                saved=(await session.execute(select(CitationSnapshot))).scalar_one()
+                saved=(await session.execute(select(CitationSnapshot).where(
+                    CitationSnapshot.answer_version_id==answer['answer_version_id']))).scalar_one()
                 self.assertEqual(saved.news_id,1)
                 self.assertTrue(saved.source_spans)
                 self.assertIsNone(saved.source_url)
@@ -132,7 +156,8 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertNotEqual(regenerated['answer_version_id'],answer['answer_version_id'])
             self.assertEqual(regenerated['citations'][0].news_id,1)
             async with sessions() as session:
-                self.assertEqual(await session.scalar(select(func.count()).select_from(CitationSnapshot)),2)
+                self.assertEqual(await session.scalar(select(func.count()).select_from(CitationSnapshot).where(
+                    CitationSnapshot.answer_version_id.in_([answer['answer_version_id'],regenerated['answer_version_id']]))),2)
                 self.assertEqual(await session.scalar(select(func.count()).select_from(ChatMessage).where(
                     ChatMessage.conversation_id==conversation)),22)
             relative_conversation=await conversations.create(1,'跨月重生成','synthetic-model')
@@ -235,9 +260,16 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(snapshot[0]['source_status'],'missing')
         finally:
             await asyncio.to_thread(model.close)
-            if any(x.alias_name==name for x in store.client.get_aliases().aliases):
-                store.client.update_collection_aliases([models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=name))])
-            if store.client.collection_exists(store.collection): store.client.delete_collection(store.collection)
-            store.close(); await engine.dispose()
-            with conn.cursor() as cursor: cursor.execute(f'DROP DATABASE {name}')
-            conn.close()
+            try:
+                if any(x.alias_name==name for x in store.client.get_aliases().aliases):
+                    store.client.update_collection_aliases([models.DeleteAliasOperation(delete_alias=models.DeleteAlias(alias_name=name))])
+                if store.client.collection_exists(store.collection): store.client.delete_collection(store.collection)
+            finally:
+                try:
+                    store.close()
+                finally:
+                    await engine.dispose()
+                    try:
+                        with conn.cursor() as cursor: cursor.execute(f'DROP DATABASE {name}')
+                    finally:
+                        conn.close()

@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from routers.ai_v1 import router as ai_v1_router
 from routers import news, users, favorite, history
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -31,3 +32,6 @@ app.include_router(news.router)
 app.include_router(users.router)
 app.include_router(favorite.router)
 app.include_router(history.router)
+
+# S05 authenticated model and conversation endpoints.
+app.include_router(ai_v1_router)

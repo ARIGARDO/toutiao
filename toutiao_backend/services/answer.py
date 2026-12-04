@@ -40,7 +40,7 @@ class AnswerService:
             raise PermissionError('authenticated principal required')
         return principal
 
-    async def answer(self,authorization,conversation_id,request,*,now=None):
+    async def answer(self,authorization,conversation_id,request,*,now=None,request_id=None):
         principal=await self._authenticate(authorization)
         request=AnswerRequest.model_validate(request)
         if not request.question.strip(): raise ValueError('blank question')
@@ -51,9 +51,9 @@ class AnswerService:
         scope['reference_time']=now.isoformat()
         turn=await self.store.begin_turn(principal.id,conversation_id,request.question,self.manager.settings,
                                          request_scope=scope)
-        return await self._run(principal,conversation_id,request,turn,now=now)
+        return await self._run(principal,conversation_id,request,turn,now=now,request_id=request_id)
 
-    async def regenerate(self,authorization,conversation_id):
+    async def regenerate(self,authorization,conversation_id,*,request_id=None):
         principal=await self._authenticate(authorization)
         turn=await self.store.regeneration_state(principal.id,conversation_id)
         self.manager.settings.select(turn['model_id'])
@@ -65,9 +65,9 @@ class AnswerService:
         except (KeyError,TypeError,ValueError):
             raise ValueError('original time reference or resolved scope is unavailable') from None
         request=AnswerRequest.model_validate({'question':turn['question'],**scope})
-        return await self._run(principal,conversation_id,request,turn,now=reference,regenerate=True)
+        return await self._run(principal,conversation_id,request,turn,now=reference,regenerate=True,request_id=request_id)
 
-    async def _run(self,principal,conversation_id,request,turn,*,now=None,regenerate=False):
+    async def _run(self,principal,conversation_id,request,turn,*,now=None,regenerate=False,request_id=None):
         spec=self.generator.manager.settings.select(turn['model_id'])
         capacity=spec.capabilities.context_window
         reserve=max(2048,spec.max_output_tokens)
@@ -140,11 +140,11 @@ class AnswerService:
         if regenerate:
             version_id=await self.store.regenerate(principal.id,conversation_id,turn['message_id'],
                 generated['answer'],expected_revision=turn['revision'],expected_model=turn['model_id'],
-                citations=generated['citations'])
+                citations=generated['citations'],request_id=request_id)
             saved={'message_id':turn['message_id'],'answer_version_id':version_id}
         else:
             saved=await self.store.commit_answer(principal.id,conversation_id,turn,
-                                                 generated['answer'],generated['citations'])
+                                                 generated['answer'],generated['citations'],request_id=request_id)
         generated.update(saved, memory_status=memory.status,
                          reference_status=reference_status,retrieval_count=result.get('retrieval_count'))
         return generated

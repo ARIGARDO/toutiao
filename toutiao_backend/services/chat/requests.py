@@ -2,7 +2,8 @@
 import hashlib
 import json
 import re
-from sqlalchemy import select
+from datetime import timedelta
+from sqlalchemy import select, func
 from sqlalchemy.exc import IntegrityError
 from models.chat_request import ChatRequestState
 from services.conversations.store import ConversationStore
@@ -31,8 +32,9 @@ class RequestStore:
         try:
             async with self.sessions.begin() as session:
                 await self.conversations._owned(session,user_id,conversation_id,lock=True)
+                now=await session.scalar(select(func.utc_timestamp()))
                 row=ChatRequestState(user_id=user_id,conversation_id=conversation_id,key_digest=digest,
-                                     request_digest=request_digest,status='pending')
+                                     request_digest=request_digest,status='pending',created_at=now,updated_at=now)
                 session.add(row); await session.flush()
                 return {'id':row.id,'status':row.status}
         except IntegrityError:
@@ -44,8 +46,10 @@ class RequestStore:
                 if row is None: raise
                 if row.conversation_id!=conversation_id: raise RequestConflict('key belongs to another conversation')
                 if row.request_digest!=request_digest: raise RequestConflict('key belongs to another request')
-                status='completed_unlinked' if row.status=='completed' and not row.answer_version_id else row.status
-                return {'id':row.id,'status':status,'duplicate':True}
+                request_id=row.id
+            current=await self.read(user_id,request_id)
+            current['duplicate']=True
+            return current
 
     async def transition(self,user_id,request_id,expected,new_status):
         if expected not in {'pending','generating'} or new_status not in {'generating','cancelled','interrupted','failed'}:
@@ -60,3 +64,39 @@ class RequestStore:
             if row is None: raise LookupError('request not found')
             if row.status!=expected: raise RequestConflict('request state changed')
             row.status=new_status
+            row.updated_at=await session.scalar(select(func.utc_timestamp()))
+
+    async def heartbeat(self,user_id,request_id):
+        async with self.sessions.begin() as session:
+            row=(await session.execute(select(ChatRequestState).where(ChatRequestState.id==request_id,
+                ChatRequestState.user_id==user_id).with_for_update())).scalar_one_or_none()
+            if row is None: raise LookupError('request not found')
+            if row.status!='generating': raise RequestConflict('request state changed')
+            row.updated_at=await session.scalar(select(func.utc_timestamp()))
+
+    async def finish_without_answer(self,user_id,request_id,code):
+        allowed={'no_evidence','insufficient','out_of_coverage','clarification_required',
+                 'permission_denied','service_error','stale_evidence','scope_changed',
+                 'insufficient_budget','non_news'}
+        if code not in allowed: raise ValueError('invalid result code')
+        async with self.sessions.begin() as session:
+            row=(await session.execute(select(ChatRequestState).where(ChatRequestState.id==request_id,
+                ChatRequestState.user_id==user_id).with_for_update())).scalar_one_or_none()
+            if row is None: raise LookupError('request not found')
+            if row.status!='generating': raise RequestConflict('request state changed')
+            row.status='failed'; row.result_code=code
+            row.updated_at=await session.scalar(select(func.utc_timestamp()))
+
+    async def read(self,user_id,request_id,*,stale_seconds=300):
+        if type(stale_seconds) is not int or stale_seconds<300:
+            raise ValueError('invalid recovery threshold')
+        async with self.sessions.begin() as session:
+            row=(await session.execute(select(ChatRequestState).where(ChatRequestState.id==request_id,
+                ChatRequestState.user_id==user_id).with_for_update())).scalar_one_or_none()
+            if row is None: raise LookupError('request not found')
+            cutoff=(await session.scalar(select(func.utc_timestamp())))-timedelta(seconds=stale_seconds)
+            if row.status in {'pending','generating'} and row.updated_at<cutoff:
+                row.status='interrupted'
+            status='completed_unlinked' if row.status=='completed' and not row.answer_version_id else row.status
+            return {'id':row.id,'conversation_id':row.conversation_id,'status':status,
+                    'answer_version_id':row.answer_version_id,'result_code':row.result_code}
