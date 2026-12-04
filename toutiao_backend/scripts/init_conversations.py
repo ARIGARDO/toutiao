@@ -1,13 +1,14 @@
 """Explicitly create only additive S04 conversation tables; never migrate business tables."""
 import asyncio
+import copy
 import sys
 from pathlib import Path
-from sqlalchemy import inspect
+from sqlalchemy import inspect, Integer, MetaData
 from sqlalchemy.exc import OperationalError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config.db_conf import async_engine
 from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary, CitationSnapshot
-from models.users import Base
+from models.users import Base, User
 from models.chat_request import ChatRequestState
 
 TABLES = [Conversation.__table__, ChatMessage.__table__, AnswerVersion.__table__,
@@ -15,7 +16,21 @@ TABLES = [Conversation.__table__, ChatMessage.__table__, AnswerVersion.__table__
 
 
 async def ensure_schema(connection):
-    await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=TABLES))
+    def create_tables(sync):
+        # Existing installations can use INT UNSIGNED for user.id.  MySQL
+        # requires referencing integer columns to have the same signedness.
+        columns=inspect(sync).get_columns('user')
+        identity=next((item['type'] for item in columns if item['name']=='id'),None)
+        if not isinstance(identity,Integer):
+            raise ValueError('existing user.id must be an integer type')
+        metadata=MetaData()
+        User.__table__.to_metadata(metadata)
+        copies=[table.to_metadata(metadata) for table in TABLES]
+        metadata.tables['user'].c.id.type=copy.copy(identity)
+        for name in ('ai_conversation','ai_chat_request'):
+            metadata.tables[name].c.user_id.type=copy.copy(identity)
+        metadata.create_all(sync,tables=copies)
+    await connection.run_sync(create_tables)
     for table,column in (('ai_citation_snapshot','source_spans'),('ai_message','request_scope')):
         columns=await connection.run_sync(lambda sync: {item['name'] for item in
             inspect(sync).get_columns(table)})

@@ -19,6 +19,29 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @unittest.skipUnless(os.getenv('S04_MYSQL_TESTS') == '1', 'explicit isolated MySQL test required')
 class ConversationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_migration_matches_unsigned_user_primary_key(self):
+        name='s04_unsigned_'+uuid4().hex[:12]
+        credentials=dotenv_values(ROOT/'.env')
+        connection=pymysql.connect(host='127.0.0.1',port=3306,user='root',
+                                   password=credentials['MYSQL_ROOT_PASSWORD'],autocommit=True)
+        with connection.cursor() as cursor:
+            cursor.execute(f'CREATE DATABASE {name} CHARACTER SET utf8mb4')
+            cursor.execute(f'CREATE TABLE {name}.user (id INT UNSIGNED PRIMARY KEY)')
+        engine=create_async_engine(async_engine.url.set(database=name,username='root',
+                                   password=credentials['MYSQL_ROOT_PASSWORD']))
+        try:
+            async with engine.begin() as db_conn:
+                await ensure_schema(db_conn)
+                await ensure_schema(db_conn)
+                for table in ('ai_conversation','ai_chat_request'):
+                    columns=await db_conn.run_sync(lambda sync: inspect(sync).get_columns(table))
+                    user_id=next(c for c in columns if c['name']=='user_id')
+                    self.assertTrue(user_id['type'].unsigned)
+        finally:
+            await engine.dispose()
+            with connection.cursor() as cursor: cursor.execute(f'DROP DATABASE {name}')
+            connection.close()
+
     async def test_ownership_history_versions_and_cascade(self):
         name = 's04_test_' + uuid4().hex[:12]
         credentials = dotenv_values(ROOT / '.env')
