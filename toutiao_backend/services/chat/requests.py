@@ -44,13 +44,14 @@ class RequestStore:
                 if row is None: raise
                 if row.conversation_id!=conversation_id: raise RequestConflict('key belongs to another conversation')
                 if row.request_digest!=request_digest: raise RequestConflict('key belongs to another request')
-                return {'id':row.id,'status':row.status,'duplicate':True}
+                status='completed_unlinked' if row.status=='completed' and not row.answer_version_id else row.status
+                return {'id':row.id,'status':status,'duplicate':True}
 
     async def transition(self,user_id,request_id,expected,new_status):
-        if expected not in {'pending','generating'} or new_status not in {'generating','completed','cancelled','interrupted','failed'}:
+        if expected not in {'pending','generating'} or new_status not in {'generating','cancelled','interrupted','failed'}:
             raise ValueError('invalid transition')
         if (expected,new_status) not in {('pending','generating'),('pending','cancelled'),('pending','failed'),
-                                         ('generating','completed'),('generating','cancelled'),
+                                         ('generating','cancelled'),
                                          ('generating','interrupted'),('generating','failed')}:
             raise ValueError('invalid transition')
         async with self.sessions.begin() as session:

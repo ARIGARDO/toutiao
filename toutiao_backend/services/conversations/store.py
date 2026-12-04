@@ -21,6 +21,19 @@ class ConversationStore:
     def __init__(self, sessions):
         self.sessions = sessions
 
+    @staticmethod
+    async def _complete_request(session,user_id,conversation_id,request_id,version_id):
+        if request_id is None:
+            return
+        from models.chat_request import ChatRequestState
+        row=(await session.execute(select(ChatRequestState).where(
+            ChatRequestState.id==request_id,ChatRequestState.user_id==user_id,
+            ChatRequestState.conversation_id==conversation_id).with_for_update())).scalar_one_or_none()
+        if row is None or row.status!='generating':
+            raise RuntimeError('request is not generating')
+        row.status='completed'
+        row.answer_version_id=version_id
+
     async def _owned(self, session, user_id, conversation_id, *, lock=False):
         _id(user_id)
         if not isinstance(conversation_id, str) or len(conversation_id) != 32:
@@ -116,7 +129,7 @@ class ConversationStore:
             scope['_resolved']=resolution
             message.request_scope=scope
 
-    async def commit_answer(self,user_id,conversation_id,turn,answer,citations):
+    async def commit_answer(self,user_id,conversation_id,turn,answer,citations,*,request_id=None):
         _text(answer,60000)
         if not isinstance(citations,(list,tuple)):
             raise ValueError('invalid citations')
@@ -143,9 +156,10 @@ class ConversationStore:
                 session.add(CitationSnapshot(answer_version_id=version.id,label=item.label,
                     news_id=item.news_id,title=item.title,publish_time=date,source_revision=item.source_revision,
                     start=item.start,end=item.end,source_spans=item.source_spans,text=item.text,source_url=None))
+            await self._complete_request(session,user_id,conversation.id,request_id,version.id)
             return {'message_id':row.id,'answer_version_id':version.id}
 
-    async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model, citations=()):
+    async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model, citations=(), request_id=None):
         _text(content, 60000)
         if type(expected_revision) is not int or expected_revision < 0:
             raise ValueError('invalid expected revision')
@@ -176,6 +190,7 @@ class ConversationStore:
                 session.add(CitationSnapshot(answer_version_id=version.id,label=item.label,
                     news_id=item.news_id,title=item.title,publish_time=date,source_revision=item.source_revision,
                     start=item.start,end=item.end,source_spans=item.source_spans,text=item.text,source_url=None))
+            await self._complete_request(session,user_id,conversation.id,request_id,version.id)
             return version.id
 
     async def change_model(self, user_id, conversation_id, model_id):

@@ -26,6 +26,13 @@ async def ensure_schema(connection):
                 # Concurrent additive initializers may have added the same column.
                 if not error.orig.args or error.orig.args[0] != 1060:
                     raise
+    request_columns=await connection.run_sync(lambda sync: {item['name'] for item in
+        inspect(sync).get_columns('ai_chat_request')})
+    if 'answer_version_id' not in request_columns:
+        try:
+            await connection.exec_driver_sql('ALTER TABLE ai_chat_request ADD COLUMN answer_version_id VARCHAR(32) NULL')
+        except OperationalError as error:
+            if not error.orig.args or error.orig.args[0] != 1060: raise
 
 
 async def main():

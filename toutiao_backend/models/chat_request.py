@@ -15,5 +15,6 @@ class ChatRequestState(Base):
     key_digest: Mapped[str]=mapped_column(String(64),nullable=False)
     request_digest: Mapped[str]=mapped_column(String(64),nullable=False)
     status: Mapped[str]=mapped_column(String(16),nullable=False,default='pending')
+    answer_version_id: Mapped[str | None]=mapped_column(String(32),nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime,nullable=False,default=utcnow)
     updated_at: Mapped[datetime]=mapped_column(DateTime,nullable=False,default=utcnow,onupdate=utcnow)
