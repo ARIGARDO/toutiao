@@ -82,6 +82,15 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(count,0)
             manager.generate=AsyncMock(side_effect=RuntimeError('synthetic failure'))
             self.assertEqual((await memory.prepare(1,second,budget=threshold-1)).status,'summary_failed')
+            manager.generate=AsyncMock(return_value=SimpleNamespace(text='中'*300))
+            oversized=await memory.prepare(1,second,budget=threshold-1)
+            manager.generate.assert_awaited_once()
+            self.assertEqual(oversized.status,'summary_failed')
+            self.assertEqual(oversized.through_sequence,0)
+            self.assertLessEqual(oversized.tokens,threshold-1)
+            async with sessions() as s:
+                self.assertEqual(await s.scalar(select(func.count()).select_from(ConversationSummary).where(
+                    ConversationSummary.conversation_id==second)),0)
             third=await store.create(1,'双摘要竞争','model')
             for i in range(10):
                 await store.append(1,third,'user',f'问题{i}')
