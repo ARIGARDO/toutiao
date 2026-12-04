@@ -1,5 +1,7 @@
 """S05 authenticated AI model and conversation management endpoints."""
+import re
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from config.db_conf import AsyncSessionLocal,get_db
@@ -8,15 +10,51 @@ from models.conversation import Conversation
 from models.users import User
 from services.conversations.store import ConversationStore
 from services.chat.requests import RequestStore
+from services.chat.runtime import runtime
+from services.chat.streaming import stream_answer
+from services.answer import AnswerRequest
 from utils.auth import get_current_user
 
 router=APIRouter(prefix='/api/v1/ai',tags=['ai-v1'])
 
 
-async def ai_user(authorization: str | None=Header(default=None,alias='Authorization'),db=Depends(get_db)):
+async def ai_user(authorization: str | None=Header(default=None,alias='Authorization'),db=Depends(get_db,scope='function')):
     if not authorization or not authorization.strip():
         raise HTTPException(401,'需要登录')
     return await get_current_user(authorization=authorization,db=db)
+
+
+@router.on_event('shutdown')
+async def close_ai_runtime():
+    await runtime.close()
+
+
+async def _stream(conversation_id,user,authorization,key,payload,regenerate):
+    if not key or not re.fullmatch(r'[A-Za-z0-9._-]{16,128}',key):
+        raise HTTPException(422,'无效的幂等键')
+    try:
+        execution,service=await runtime.get()
+    except Exception:
+        raise HTTPException(503,'AI 服务不可用') from None
+    events=stream_answer(execution,service,user_id=user.id,authorization=authorization,
+                         conversation_id=conversation_id,key=key,payload=payload,regenerate=regenerate)
+    return StreamingResponse(events,media_type='text/event-stream',
+                             headers={'Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'})
+
+
+@router.post('/conversations/{conversation_id}/stream')
+async def stream_new_answer(conversation_id:str,body:AnswerRequest,user:User=Depends(ai_user),
+                            authorization:str=Header(alias='Authorization'),
+                            key:str=Header(alias='Idempotency-Key')):
+    if not body.question.strip(): raise HTTPException(422,'问题不能为空')
+    return await _stream(conversation_id,user,authorization,key,{'request':body.model_dump()},False)
+
+
+@router.post('/conversations/{conversation_id}/regenerate/stream')
+async def stream_regenerate(conversation_id:str,user:User=Depends(ai_user),
+                            authorization:str=Header(alias='Authorization'),
+                            key:str=Header(alias='Idempotency-Key')):
+    return await _stream(conversation_id,user,authorization,key,{'regenerate':True},True)
 
 
 @router.get('/requests/{request_id}')

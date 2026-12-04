@@ -40,7 +40,7 @@ class AnswerService:
             raise PermissionError('authenticated principal required')
         return principal
 
-    async def answer(self,authorization,conversation_id,request,*,now=None,request_id=None):
+    async def answer(self,authorization,conversation_id,request,*,now=None,request_id=None,on_delta=None):
         principal=await self._authenticate(authorization)
         request=AnswerRequest.model_validate(request)
         if not request.question.strip(): raise ValueError('blank question')
@@ -51,9 +51,9 @@ class AnswerService:
         scope['reference_time']=now.isoformat()
         turn=await self.store.begin_turn(principal.id,conversation_id,request.question,self.manager.settings,
                                          request_scope=scope)
-        return await self._run(principal,conversation_id,request,turn,now=now,request_id=request_id)
+        return await self._run(principal,conversation_id,request,turn,now=now,request_id=request_id,on_delta=on_delta)
 
-    async def regenerate(self,authorization,conversation_id,*,request_id=None):
+    async def regenerate(self,authorization,conversation_id,*,request_id=None,on_delta=None):
         principal=await self._authenticate(authorization)
         turn=await self.store.regeneration_state(principal.id,conversation_id)
         self.manager.settings.select(turn['model_id'])
@@ -65,9 +65,9 @@ class AnswerService:
         except (KeyError,TypeError,ValueError):
             raise ValueError('original time reference or resolved scope is unavailable') from None
         request=AnswerRequest.model_validate({'question':turn['question'],**scope})
-        return await self._run(principal,conversation_id,request,turn,now=reference,regenerate=True,request_id=request_id)
+        return await self._run(principal,conversation_id,request,turn,now=reference,regenerate=True,request_id=request_id,on_delta=on_delta)
 
-    async def _run(self,principal,conversation_id,request,turn,*,now=None,regenerate=False,request_id=None):
+    async def _run(self,principal,conversation_id,request,turn,*,now=None,regenerate=False,request_id=None,on_delta=None):
         spec=self.generator.manager.settings.select(turn['model_id'])
         capacity=spec.capabilities.context_window
         reserve=max(2048,spec.max_output_tokens)
@@ -125,7 +125,8 @@ class AnswerService:
         if not registry.items:
             return {'status':'insufficient','answer':'','evidence':[]}
         try:
-            generated=await self.generator.answer(request.question,registry,memory=memory,model_id=turn['model_id'])
+            options={'on_delta':on_delta} if on_delta is not None else {}
+            generated=await self.generator.answer(request.question,registry,memory=memory,model_id=turn['model_id'],**options)
         except ValueError:
             return {'status':'insufficient_budget','answer':'','evidence':[]}
         if generated['status'] not in {'complete','partial'}:

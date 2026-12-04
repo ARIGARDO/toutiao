@@ -2,6 +2,7 @@
 import html
 import json
 import re
+from contextlib import aclosing
 from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 from .budget import ConservativeCounter
@@ -46,13 +47,55 @@ def plain_output(text):
     return html.escape(text,quote=True)
 
 
+def streamed_answer_prefix(raw):
+    """Decode the available prefix of a top-level JSON answer string only."""
+    decoder=json.JSONDecoder()
+    def space(pos):
+        while pos<len(raw) and raw[pos] in ' \t\r\n': pos+=1
+        return pos
+    pos=space(0)
+    if pos>=len(raw) or raw[pos]!='{': return ''
+    pos+=1
+    while True:
+        pos=space(pos)
+        try:
+            key,pos=decoder.raw_decode(raw,pos)
+        except ValueError:
+            return ''
+        if not isinstance(key,str): return ''
+        pos=space(pos)
+        if pos>=len(raw) or raw[pos]!=':': return ''
+        pos=space(pos+1)
+        if key=='answer':
+            if pos>=len(raw) or raw[pos]!='"': return ''
+            segment=raw[pos+1:]
+            escaped=False; end=len(segment)
+            for i,char in enumerate(segment):
+                if escaped: escaped=False; continue
+                if char=='\\': escaped=True
+                elif char=='"': end=i; break
+            try:
+                text=json.loads('"'+segment[:end]+'"')
+                text.encode('utf-8')
+                return text
+            except (ValueError,UnicodeError):
+                return ''
+        try:
+            _,pos=decoder.raw_decode(raw,pos)
+        except ValueError:
+            return ''
+        pos=space(pos)
+        if pos>=len(raw) or raw[pos]!=',': return ''
+        pos+=1
+
+
 class GenerationService:
     def __init__(self, manager, *, counter=None):
         self.manager=manager
         self.counter=counter or ConservativeCounter()
 
     async def answer(self, question, registry, *, memory=None, model_id=None, retrieval_status='ok',
-                     output_reserve=2048, safety_tokens=512):
+                     output_reserve=2048, safety_tokens=512, on_delta=None):
         if not isinstance(question,str) or not question.strip():
             raise ValueError('nonempty question required')
         if not isinstance(registry,EvidenceRegistry):
@@ -84,8 +127,31 @@ class GenerationService:
         if counted.tokens+schema+actual_output_reserve+safety_tokens>limit:
             raise ValueError('generation input exceeds application budget')
         try:
-            generated=await self.manager.structured(messages,AnswerDraft,model_id=model_id)
-            draft=AnswerDraft.model_validate(generated.structured)
+            if on_delta is None:
+                generated=await self.manager.structured(messages,AnswerDraft,model_id=model_id)
+                draft=AnswerDraft.model_validate(generated.structured)
+            else:
+                # Only the answer string is shown provisionally. The complete JSON and
+                # citations are still validated before a final result is persisted.
+                messages[0]['content'] += (' 仅输出包含 answer 和 status 的 JSON 对象；'
+                                           '不要输出代码围栏或其他文字。')
+                if self.counter.messages(messages).tokens+schema+actual_output_reserve+safety_tokens>limit:
+                    raise ValueError('generation input exceeds application budget')
+                raw=''; emitted=''; usage=None; usage_source='unknown'
+                async with aclosing(self.manager.stream(messages,model_id=model_id)) as chunks:
+                    async for chunk in chunks:
+                        if chunk.done:
+                            usage=chunk.usage; usage_source=chunk.usage_source
+                            continue
+                        raw+=chunk.text
+                        if len(raw)>60000: raise ValueError('model output exceeds limit')
+                        text=streamed_answer_prefix(raw)
+                        if text.startswith(emitted) and len(text)>len(emitted):
+                            await on_delta(text[len(emitted):])
+                            emitted=text
+                draft=AnswerDraft.model_validate_json(raw)
+                from types import SimpleNamespace
+                generated=SimpleNamespace(usage=usage,usage_source=usage_source)
         except Exception:
             return {'status':'service_error','answer':'','citations':[],
                     'render_as':'text','semantic_verification':'not_performed'}

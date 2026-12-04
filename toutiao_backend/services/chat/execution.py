@@ -12,12 +12,13 @@ def _consume(task):
         task.result()
 
 
-async def _bounded_cleanup(task):
+async def _bounded_cleanup(task, *, cancel_on_timeout=True):
     done,_=await asyncio.wait({task},timeout=_CLEANUP_TIMEOUT)
     if done:
         _consume(task)
     else:
-        task.cancel()
+        if cancel_on_timeout:
+            task.cancel()
         task.add_done_callback(_consume)
 
 

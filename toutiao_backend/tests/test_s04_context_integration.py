@@ -1,5 +1,6 @@
 """Isolated S02/S03/S04 original-context chain against MySQL and Qdrant."""
 import asyncio
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,6 +38,7 @@ from fastapi import HTTPException
 from services.chat.execution import ChatExecution
 from services.chat.requests import RequestStore
 from services.chat.limits import ChatLimiter
+from services.chat.streaming import stream_answer
 import redis.asyncio as redis
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -118,6 +120,23 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
                     duplicate=await execution.run(1,chained,'s05-e2e-key-00001',payload,operation)
                     self.assertTrue(duplicate['duplicate'])
                     self.assertEqual(duplicate['answer_version_id'],completed['result']['answer_version_id'])
+                    async def fake_stream(messages,**kwargs):
+                        for value in ('{"answer":"人工新闻', '2024年A123。[E1]",', '"status":"complete"}'):
+                            yield SimpleNamespace(done=False,text=value)
+                        yield SimpleNamespace(done=True,usage=None,usage_source='unknown')
+                    manager.stream=fake_stream
+                    streaming_conversation=await ConversationStore(sessions).create(1,'流式请求','synthetic-model')
+                    stream_payload={'request':{'question':'A123','news_id':1}}
+                    frames=[frame.decode() async for frame in stream_answer(execution,answer_service,
+                        user_id=1,authorization='synthetic-token-1',conversation_id=streaming_conversation,
+                        key='s05-stream-key-001',payload=stream_payload)]
+                    events=[(frame.splitlines()[0][7:],json.loads(frame.splitlines()[1][6:])) for frame in frames]
+                    self.assertIn('delta',[name for name,_ in events])
+                    self.assertIn('sources',[name for name,_ in events])
+                    self.assertEqual(events[-1][0],'done')
+                    self.assertEqual(events[-1][1]['state']['status'],'completed')
+                    self.assertEqual(events[-1][1]['state']['answer_version_id'],
+                                     events[-1][1]['result']['answer_version_id'])
                 finally:
                     async for key in client.scan_iter(match=namespace+':*'): await client.delete(key)
                     await client.aclose()

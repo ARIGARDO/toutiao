@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from services.rag.evidence import Evidence, EvidenceRegistry
-from services.rag.generation import AnswerDraft, GenerationService, plain_output, answer_model_settings
+from services.rag.generation import AnswerDraft, GenerationService, plain_output, answer_model_settings, streamed_answer_prefix
 from tests.test_llm_conf import settings
 
 
@@ -18,6 +18,63 @@ def manager(answer,status='complete',capacity=8192,output=256):
 
 
 class GenerationTests(unittest.IsolatedAsyncioTestCase):
+    def test_incremental_prefix_checks_top_level_fields_and_escapes(self):
+        raw='{"status":"complete", "answer":"中文\\u4e2d \\"quoted\\" [E1]"}'
+        observed=''
+        for pos in range(len(raw)+1):
+            prefix=streamed_answer_prefix(raw[:pos])
+            if prefix:
+                self.assertTrue(prefix.startswith(observed))
+                observed=prefix
+        self.assertEqual(observed,'中文中 "quoted" [E1]')
+        self.assertEqual(streamed_answer_prefix('{"status":"fake \\"answer\\": \\"evil\\""'), '')
+
+    async def test_status_first_stream_still_yields_real_deltas(self):
+        model=manager('unused')
+        async def stream(messages,**kwargs):
+            for part in ('{"status":"complete",', '"answer":"中文', '[E1]"}'):
+                yield SimpleNamespace(text=part,done=False)
+            yield SimpleNamespace(done=True,usage=None,usage_source='unknown')
+        model.stream=stream
+        deltas=[]
+        async def collect(text): deltas.append(text)
+        result=await GenerationService(model).answer('测试',registry(),on_delta=collect)
+        self.assertEqual(''.join(deltas),'中文[E1]')
+        self.assertEqual(result['status'],'complete')
+
+    async def test_streamed_json_is_provisional_until_citation_validation(self):
+        model=manager('unused')
+        async def stream(messages,**kwargs):
+            for part in ('{"answer":"中文', '\\u', '4e2d[E1]', ' 和 [E999]",', '"status":"complete"}'):
+                yield SimpleNamespace(text=part,done=False)
+            yield SimpleNamespace(done=True,usage=None,usage_source='unknown')
+        model.stream=stream
+        deltas=[]
+        async def collect(text): deltas.append(text)
+        result=await GenerationService(model).answer('测试',registry(),on_delta=collect)
+        self.assertEqual(''.join(deltas),'中文中[E1] 和 [E999]')
+        self.assertEqual(result['status'],'partial')
+        self.assertEqual(result['invalid_citations'],['E999'])
+        self.assertEqual(len(result['citations']),1)
+        model.structured.assert_not_awaited()
+
+    async def test_stream_failure_never_creates_valid_result(self):
+        model=manager('unused')
+        closed=[]
+        async def stream(messages,**kwargs):
+            try:
+                yield SimpleNamespace(text='{"answer":"伪造[E1]',done=False)
+                raise RuntimeError('upstream')
+            finally: closed.append(True)
+        model.stream=stream
+        deltas=[]
+        async def collect(text): deltas.append(text)
+        result=await GenerationService(model).answer('测试',registry(),on_delta=collect)
+        self.assertEqual(deltas,['伪造[E1]'])
+        self.assertEqual(result['status'],'service_error')
+        self.assertEqual(result['citations'],[])
+        self.assertEqual(closed,[True])
+
     def test_output_settings_are_separate_and_provider_bounded(self):
         original=settings()
         configured=answer_model_settings(original,output_tokens=512,declared_provider_max_output=700)
