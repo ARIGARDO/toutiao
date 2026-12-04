@@ -9,7 +9,8 @@ from evaluation.estimate import estimate_cost, estimate_batch
 def case(**kw):
     value={'id':'a','question':'测试','category':'事实','event_group':'e1','dataset_version':'v1',
            'split':'test','answerable':True,'reference_answer':'测试','time_condition':None,
-           'evidence':[{'news_id':1,'evidence_id':'span1','start':0,'end':2,'grade':2}],
+           'evidence':[{'news_id':1,'evidence_id':'span1','start':0,'end':2,'grade':2,
+                        'source_revision':'a'*64,'index_version':'v1','source_spans':[[0,1],[1,2]]}],
            'review_status':'verified','reviewer':'reviewer'}
     value.update(kw)
     return value
@@ -30,8 +31,29 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError): validate_dataset([case(review_status='candidate')],require_verified=True)
         with self.assertRaises(ValueError): validate_dataset([case(),case(id='b',split='development')])
         with self.assertRaises(ValueError): validate_dataset([case(),case()])
+        missing=case(); missing['evidence'][0].pop('source_revision')
+        with self.assertRaises(ValueError): validate_dataset([missing],require_verified=True)
         with self.assertRaises(ValueError): validate_dataset([case(answerable=False)])
+        with self.assertRaises(ValueError): validate_dataset([case(reference_answer=None)])
+        with self.assertRaises(ValueError): validate_dataset([case(answerable=False,evidence=[],reference_answer='答案')])
         self.assertEqual(len(validate_dataset([case(turns=[{'question':'追问','answerable':True}])])[0].turns),1)
+
+    def test_verified_dataset_rejects_mixed_index_versions(self):
+        first=case()
+        second=case(id='b',event_group='e2')
+        second['evidence'][0]['index_version']='v2'
+        with self.assertRaises(ValueError): validate_dataset([first,second],require_verified=True)
+        mixed=case()
+        other=dict(mixed['evidence'][0],evidence_id='span2',index_version='v2')
+        mixed['evidence'].append(other)
+        with self.assertRaises(ValueError): validate_dataset([mixed],require_verified=True)
+
+    def test_source_mapping_monotonic_allows_identical_spans(self):
+        from evaluation.dataset import EvidenceLabel
+        base=case()['evidence'][0]
+        self.assertEqual(EvidenceLabel.model_validate(dict(base,source_spans=[[2,4],[2,4]])).source_spans,[[2,4],[2,4]])
+        for spans in ([[3,4],[2,4]], [[1,4],[2,3]]):
+            with self.assertRaises(ValueError): EvidenceLabel.model_validate(dict(base,source_spans=spans))
 
     def test_runner_retains_missing_and_failures(self):
         rows=evaluate([case(),case(id='b',event_group='e2')],[{'id':'a','status':'timeout'}])
@@ -41,7 +63,7 @@ class EvaluationTests(unittest.TestCase):
         with self.assertRaises(ValueError): evaluate([case()],[{'id':'x','status':'ok'}])
         with self.assertRaises(ValueError): evaluate([case()],[{'id':'a','status':'timeout'},{'id':'a','status':'error'}])
         with self.assertRaises(ValueError): evaluate([case()],[],k_values=(5,5))
-        unanswerable=case(answerable=False,evidence=[])
+        unanswerable=case(answerable=False,evidence=[],reference_answer=None)
         result=evaluate([unanswerable],[{'id':'a','status':'ok','news_ids':[], 'evidence_ids':[]}])
         self.assertIsNone(result[0]['news']['5']['recall'])
 
@@ -69,3 +91,41 @@ class RagasAdapterTests(unittest.IsolatedAsyncioTestCase):
         result=await evaluate_with_ragas([{'id':'a'}],evaluator=mock,ragas_version='test',judge_model='mock',authorized=True)
         self.assertFalse(result['semantic_truth_verified'])
         self.assertEqual(result['result']['faithfulness'],0.5)
+
+
+class CandidateContractTests(unittest.TestCase):
+    def candidate(self):
+        return {'candidate_id':'c1','question':'测试问题','news_id':1,'point_id':'p1',
+                'source_revision':'a'*64,'index_version':'v1','clean_start':0,'clean_end':2,
+                'source_spans':[[0,1],[4,5]],'review_status':'candidate','answerable':'unknown',
+                'reference_answer':None,'event_group':None,'split':None,'review_required':['manual']}
+
+    def review(self):
+        return {'reviewer':'human','category':'事实','event_group':'event1','dataset_version':'v1',
+                'split':'test','answerable':True,'reference_answer':'测试','grade':2,
+                'source_checked':True,'grouping_checked':True}
+
+    def test_candidate_unknown_and_review_conversion(self):
+        from evaluation.dataset import CandidateCase, reviewed_case
+        source=self.candidate()
+        self.assertEqual(CandidateCase.model_validate(source).answerable,'unknown')
+        result=reviewed_case(source,self.review())
+        self.assertEqual(result.review_status,'verified')
+        self.assertEqual(result.evidence[0].source_spans,[[0,1],[4,5]])
+        self.assertEqual(result.evidence[0].source_revision,'a'*64)
+        self.assertEqual(source['review_status'],'candidate')
+        for field in ('source_checked','grouping_checked','reviewer','grade'):
+            bad=self.review(); bad.pop(field)
+            with self.assertRaises(ValueError): reviewed_case(source,bad)
+        bad=self.review(); bad['source_checked']=False
+        with self.assertRaises(ValueError): reviewed_case(source,bad)
+        bad=self.review(); bad.update(answerable=False,grade=0,reference_answer='不该存在')
+        with self.assertRaises(ValueError): reviewed_case(source,bad)
+        bad=self.candidate(); bad['source_spans']=[[0,1]]
+        with self.assertRaises(ValueError): CandidateCase.model_validate(bad)
+
+    def test_candidate_cannot_self_promote(self):
+        from evaluation.dataset import CandidateCase, reviewed_case
+        candidate=self.candidate(); candidate['review_status']='verified'
+        with self.assertRaises(ValueError): CandidateCase.model_validate(candidate)
+        with self.assertRaises(ValueError): reviewed_case(self.candidate(),{})

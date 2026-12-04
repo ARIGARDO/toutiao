@@ -11,3 +11,5 @@
 多轮候选可以附加 turns 列表（每轮 question、answerable、reference_answer），当前证据仍以题目级标注，尚不支持逐轮引用和多轮检索度量；不可将该字段视作多轮评估已完成。`estimate_batch` 逐次计算输入输出 token 的费用并汇总，可将追问、改写及评审分别列入；未知价格保持未知。
 
 `ragas_adapter.evaluate_with_ragas` 是注入式接口，不安装、初始化或调用真实 RAGAS，亦不选择供应商；只有调用方传入 evaluator 且显式提供 authorized=True 才会调用，测试仅注入 mock。该布尔参数不是 C65、人工核验或费用许可的证明；正式执行必须由操作流程另行核实。尚未验证实际 RAGAS 版本兼容性、评分字段和真实成本。
+
+候选清单使用 `CandidateCase`，可保留可回答性、事件组、划分和等级未知，并保存源修订、物理索引版本和清洗位置对应的原文位置映射。`reviewed_case(candidate, review)` 需要单独提供 `HumanReview`：审核人、类别、事件组、数据版本、划分、可回答性、等级与答案，以及已检查来源和分组的明确声明；它只校验输入契约，不证明任何人真的核验过。正式 `validate_dataset(..., require_verified=True)` 拒绝缺失修订、索引版本或位置映射的证据。索引点 ID 只在对应物理版本内有意义，候选及真实原文不得提交 Git。
