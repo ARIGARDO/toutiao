@@ -37,7 +37,8 @@ class SearchCoordinator:
         return (min(dates), max(dates)) if dates else (None, None)
 
     async def search(self, query, *, now, mode='hybrid_rerank', top_k=5,
-                     news_id=None, category_id=None, rewrite=False, model_id=None, include_criteria=False):
+                     news_id=None, category_id=None, rewrite=False, model_id=None, include_criteria=False,
+                     context_terms=None):
         started = perf_counter()
         SearchBranches.validate(query, 30)
         if mode not in RetrievalService.MODES or type(top_k) is not int or not 1 <= top_k <= 5:
@@ -49,6 +50,9 @@ class SearchCoordinator:
             raise ValueError('rewrite must be boolean')
         if type(include_criteria) is not bool:
             raise ValueError('include_criteria must be boolean')
+        if context_terms is not None and (not isinstance(context_terms,str) or not context_terms.strip()
+                                          or len(context_terms)>80):
+            raise ValueError('invalid contextual reference')
         original = query.strip()
         unscoped = news_id is None and category_id is None
         if unscoped and original in {'你好', '您好', '嗨', 'hello', 'Hello'}:
@@ -89,8 +93,10 @@ class SearchCoordinator:
                 range=models.DatetimeRange(gte=time.start, lt=time.end)))
         criteria = models.Filter(must=clauses) if clauses else None
         analysis = await analyze_query(original, manager=self.manager, rewrite=rewrite, model_id=model_id)
+        query_text=analysis.query + (' ' + context_terms if context_terms else '')
+        fallback_query=original + (' ' + context_terms if context_terms else '')
         try:
-            result = await self.retrieval.search(analysis.query, mode=mode, criteria=criteria, top_k=top_k)
+            result = await self.retrieval.search(query_text, mode=mode, criteria=criteria, top_k=top_k)
             attempts = [{'query_source': 'rewritten' if analysis.query != original else 'original',
                          'status': result['status'], 'strategy': result.get('strategy'),
                          'counts': result.get('counts'), 'timings': result.get('timings'),
@@ -98,7 +104,7 @@ class SearchCoordinator:
             searches = 1
             # A single original-query fallback supplies a concrete alternative direction.
             if not result['evidence'] and analysis.query != original:
-                result = await self.retrieval.search(original, mode=mode, criteria=criteria, top_k=top_k)
+                result = await self.retrieval.search(fallback_query, mode=mode, criteria=criteria, top_k=top_k)
                 attempts.append({'query_source': 'original', 'status': result['status'],
                                  'strategy': result.get('strategy'), 'counts': result.get('counts'),
                                  'timings': result.get('timings'), 'warnings': result.get('warnings', [])})

@@ -87,10 +87,23 @@ class MemoryService:
                     'summary_id':summary.id if summary else None,'summary':summary.content if summary else None,
                     'through':summary.through_sequence if summary else 0}
 
-    async def prepare(self,user_id,conversation_id,*,budget=1536,exclude_message_id=None):
+    async def prepare(self,user_id,conversation_id,*,budget=1536,exclude_message_id=None,
+                      exclude_from_sequence=None,expected_last_sequence=None):
         if type(budget) is not int or budget<0 or budget>1536:
             raise ValueError('invalid memory budget')
         snapshot=await self.snapshot(user_id,conversation_id)
+        def filter_regeneration(data):
+            if exclude_from_sequence is None:
+                return
+            if (type(exclude_from_sequence) is not int or type(expected_last_sequence) is not int
+                    or not data['messages'] or data['messages'][-1]['sequence']!=expected_last_sequence):
+                raise RuntimeError('regeneration turn changed')
+            data['messages']=[m for m in data['messages'] if m['sequence']<exclude_from_sequence]
+            if data['through']>=exclude_from_sequence:
+                data['summary']=None
+                data['summary_id']=None
+                data['through']=0
+        filter_regeneration(snapshot)
         if exclude_message_id is not None:
             if (not snapshot['messages'] or snapshot['messages'][-1]['id']!=exclude_message_id
                     or snapshot['messages'][-1]['role']!='user'):
@@ -143,6 +156,7 @@ class MemoryService:
             return MemoryResult(chosen_summary,tuple(selected),self.cost(chosen_summary,selected),'summarized',through)
         except Exception:
             fresh=await self.snapshot(user_id,conversation_id)
+            filter_regeneration(fresh)
             if exclude_message_id is not None:
                 if not fresh['messages'] or fresh['messages'][-1]['id']!=exclude_message_id:
                     raise RuntimeError('current turn changed')

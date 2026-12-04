@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import unittest
 from uuid import uuid4
 from datetime import datetime, timedelta
-from unittest.mock import AsyncMock
+from zoneinfo import ZoneInfo
+from unittest.mock import AsyncMock, patch
 import pymysql
 from dotenv import dotenv_values
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
@@ -27,9 +28,11 @@ from services.rag.evidence import EvidenceRegistry
 from services.rag.retrieval import SearchBranches, RetrievalService
 from services.rag.search import SearchCoordinator
 from services.rag.generation import AnswerDraft
+from services.rag.reference import ReferenceDraft
 from services.answer import AnswerService
 from services.conversations.store import ConversationStore
-from sqlalchemy import select
+from sqlalchemy import func, select
+from models.conversation import ChatMessage, ConversationSummary
 from fastapi import HTTPException
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -56,7 +59,8 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             async with sessions.begin() as session:
                 session.add(Category(id=1,name='人工分类'))
                 await session.flush()
-                session.add_all([News(id=1,title='自编长新闻',content='人工新闻2024年A123。'*150,category_id=1),
+                session.add_all([News(id=1,title='自编长新闻',content='人工新闻2024年A123。'*150,category_id=1,
+                                      publish_time=datetime(2024,2,29,4)),
                                  News(id=2,title='自编短新闻',content='人工短文2024年A123。',category_id=1)])
                 session.add_all([User(id=1,username='qa-user1',password='test',phone='1'),
                                  User(id=2,username='qa-user2',password='test',phone='2')])
@@ -83,11 +87,16 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             spec=SimpleNamespace(capabilities=SimpleNamespace(context_window=8192),max_output_tokens=256)
             manager=SimpleNamespace(settings=SimpleNamespace(select=lambda _:spec),
                 structured=AsyncMock(return_value=SimpleNamespace(structured=AnswerDraft(
-                    status='complete',answer='人工新闻2024年A123。[E1]'),usage=None,usage_source='unknown')))
+                    status='complete',answer='人工新闻2024年A123。[E1]'),usage=None,usage_source='unknown')),
+                generate=AsyncMock(return_value=SimpleNamespace(text='历史对话主题是人工测试。')))
             class Reranker:
                 async def infer(self,pairs): return [1.0]*len(pairs)
             search=SearchCoordinator(RetrievalService(SearchBranches(store,model),indexer,Reranker()))
             conversation=await ConversationStore(sessions).create(1,'测试会话','synthetic-model')
+            history_store=ConversationStore(sessions)
+            for i in range(10):
+                await history_store.append(1,conversation,'user',f'历史问题{i}'+('人工测试'*5))
+                await history_store.append(1,conversation,'assistant',f'历史回答{i}'+('人工测试'*5))
             answer_service=AnswerService(sessions,manager,search)
             with self.assertRaises(HTTPException):
                 await answer_service.answer('invalid-token',conversation,{'question':'A123'})
@@ -97,22 +106,118 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
                 await answer_service.answer('synthetic-token-1',conversation,{'question':'A123','user_id':2})
             answer=await answer_service.answer('synthetic-token-1',conversation,{'question':'A123','news_id':1})
             self.assertEqual(answer['status'],'complete')
+            self.assertEqual(answer['memory_status'],'summarized')
+            manager.generate.assert_awaited_once()
             self.assertEqual(answer['citations'][0].news_id,1)
             async with sessions() as session:
                 saved=(await session.execute(select(CitationSnapshot))).scalar_one()
                 self.assertEqual(saved.news_id,1)
                 self.assertTrue(saved.source_spans)
                 self.assertIsNone(saved.source_url)
+                self.assertEqual(await session.scalar(select(func.count()).select_from(ChatMessage).where(
+                    ChatMessage.conversation_id==conversation)),22)
+                self.assertIsNotNone((await session.execute(select(ConversationSummary).where(
+                    ConversationSummary.conversation_id==conversation,ConversationSummary.valid.is_(True)))).scalar_one_or_none())
             conversations=ConversationStore(sessions)
             snapshot=await conversations.citation_history(1,conversation,answer['answer_version_id'],source)
             self.assertEqual(snapshot[0]['source_status'],'current')
             with self.assertRaises(LookupError):
                 await conversations.citation_history(2,conversation,answer['answer_version_id'],source)
+            other_session=await conversations.create(1,'另一个会话','synthetic-model')
+            with self.assertRaises(LookupError):
+                await conversations.citation_history(1,other_session,answer['answer_version_id'],source)
+            regenerated=await answer_service.regenerate('synthetic-token-1',conversation)
+            self.assertEqual(regenerated['status'],'complete')
+            self.assertEqual(regenerated['message_id'],answer['message_id'])
+            self.assertNotEqual(regenerated['answer_version_id'],answer['answer_version_id'])
+            self.assertEqual(regenerated['citations'][0].news_id,1)
+            async with sessions() as session:
+                self.assertEqual(await session.scalar(select(func.count()).select_from(CitationSnapshot)),2)
+                self.assertEqual(await session.scalar(select(func.count()).select_from(ChatMessage).where(
+                    ChatMessage.conversation_id==conversation)),22)
+            relative_conversation=await conversations.create(1,'跨月重生成','synthetic-model')
+            relative=await answer_service.answer('synthetic-token-1',relative_conversation,
+                {'question':'昨天发布的A123新闻','news_id':1},
+                now=datetime(2024,3,1,15,tzinfo=ZoneInfo('Asia/Shanghai')))
+            self.assertEqual(relative['status'],'complete')
+            with patch.object(search,'search',new_callable=AsyncMock,return_value={
+                    'status':'ok','_criteria':None,'time_kind':'event','evidence':[]}):
+                mismatch=await answer_service.regenerate('synthetic-token-1',relative_conversation)
+            self.assertEqual(mismatch['status'],'scope_changed')
+            relative_again=await answer_service.regenerate('synthetic-token-1',relative_conversation)
+            self.assertEqual(relative_again['status'],'complete')
+            self.assertEqual(relative_again['citations'][0].news_id,1)
+            empty_history=await conversations.create(1,'缺少指代','synthetic-model')
+            clarified=await answer_service.answer('synthetic-token-1',empty_history,{'question':'它发布了什么？'})
+            self.assertEqual(clarified['reason'],'unresolved_reference')
+            follow_conversation=await conversations.create(1,'指代','synthetic-model')
+            await conversations.append(1,follow_conversation,'user','A123 有什么新闻？')
+            await conversations.append(1,follow_conversation,'assistant','这是之前的回答。')
+            async def resolve_or_answer(messages,schema,**kwargs):
+                value=(ReferenceDraft(reference='A123') if schema is ReferenceDraft else
+                       AnswerDraft(status='complete',answer='人工新闻有报道。[E1]'))
+                return SimpleNamespace(structured=value,usage=None,usage_source='unknown')
+            manager.structured=AsyncMock(side_effect=resolve_or_answer)
+            with self.assertRaises(LookupError):
+                await answer_service.answer('synthetic-token-2',follow_conversation,{'question':'它发布了什么？'})
+            follow=await answer_service.answer('synthetic-token-1',follow_conversation,{'question':'它发布了什么？'})
+            self.assertEqual(follow['status'],'complete')
+            self.assertEqual(follow['reference_status'],'resolved')
+            repeat=await answer_service.regenerate('synthetic-token-1',follow_conversation)
+            self.assertEqual(repeat['status'],'complete')
+            self.assertEqual(repeat['reference_status'],'reused')
+            before=manager.structured.await_count
+            new_topic=await answer_service.answer('synthetic-token-1',follow_conversation,{'question':'人工新闻有哪些报道？'})
+            self.assertEqual(new_topic['reference_status'],'not_needed')
+            self.assertEqual(manager.structured.await_count,before+1)
+            failure_conversation=await conversations.create(1,'摘要失败','synthetic-model')
+            for i in range(10):
+                await conversations.append(1,failure_conversation,'user',f'旧问题{i}'+('人工测试'*5))
+                await conversations.append(1,failure_conversation,'assistant',f'旧回答{i}'+('人工测试'*5))
+            manager.generate=AsyncMock(side_effect=RuntimeError('summary failure'))
+            fallback=await answer_service.answer('synthetic-token-1',failure_conversation,
+                                                 {'question':'A123','news_id':1})
+            self.assertEqual(fallback['status'],'complete')
+            self.assertEqual(fallback['memory_status'],'summary_failed')
+            async with sessions() as session:
+                self.assertEqual(await session.scalar(select(func.count()).select_from(ConversationSummary).where(
+                    ConversationSummary.conversation_id==failure_conversation)),0)
+            manager.structured=AsyncMock(return_value=SimpleNamespace(structured=AnswerDraft(
+                status='complete',answer='伪造事实[E999]'),usage=None,usage_source='unknown'))
+            invalid=await answer_service.answer('synthetic-token-1',failure_conversation,
+                                                {'question':'A123','news_id':1})
+            self.assertEqual(invalid['status'],'insufficient')
+            self.assertEqual(invalid['citations'],[])
+            race_conversation=await conversations.create(1,'生成并发','synthetic-model')
+            entered=asyncio.Event(); release=asyncio.Event()
+            async def delayed(*args,**kwargs):
+                entered.set(); await release.wait()
+                return SimpleNamespace(structured=AnswerDraft(status='complete',answer='人工新闻。[E1]'),
+                                       usage=None,usage_source='unknown')
+            manager.structured=AsyncMock(side_effect=delayed)
+            pending=asyncio.create_task(answer_service.answer('synthetic-token-1',race_conversation,
+                                                              {'question':'A123','news_id':1}))
+            await asyncio.wait_for(entered.wait(),timeout=30)
+            await conversations.append(1,race_conversation,'user','并发新问题')
+            release.set()
+            with self.assertRaises(RuntimeError):
+                await pending
             registry=await EvidenceRegistry.register(indexer,result,criteria=scope,budget=8000)
             self.assertTrue(registry.items)
             foreign,_=store.client.scroll(store.collection,scroll_filter=store.news_filter(2),limit=1,with_payload=True)
             denied=await builder.build([{'id':str(foreign[0].id)}],criteria=scope,budget=8000)
             self.assertEqual(denied,[])
+            stale_conversation=await conversations.create(1,'证据过期','synthetic-model')
+            async def update_during_generation(*args,**kwargs):
+                async with sessions.begin() as session:
+                    row=await session.get(News,1)
+                    row.content='新闻已更新。'
+                return SimpleNamespace(structured=AnswerDraft(status='complete',answer='人工新闻。[E1]'),
+                                       usage=None,usage_source='unknown')
+            manager.structured=AsyncMock(side_effect=update_during_generation)
+            stale=await answer_service.answer('synthetic-token-1',stale_conversation,
+                                              {'question':'A123','news_id':1})
+            self.assertEqual(stale['status'],'stale_evidence')
             async with sessions.begin() as session:
                 row=await session.get(News,1)
                 row.content='新闻已更新。'

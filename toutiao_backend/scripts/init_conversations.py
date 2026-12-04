@@ -15,15 +15,16 @@ TABLES = [Conversation.__table__, ChatMessage.__table__, AnswerVersion.__table__
 
 async def ensure_schema(connection):
     await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=TABLES))
-    columns=await connection.run_sync(lambda sync: {item['name'] for item in
-        inspect(sync).get_columns('ai_citation_snapshot')})
-    if 'source_spans' not in columns:
-        try:
-            await connection.exec_driver_sql('ALTER TABLE ai_citation_snapshot ADD COLUMN source_spans JSON NULL')
-        except OperationalError as error:
-            # Concurrent additive initializers may have added the same column.
-            if not error.orig.args or error.orig.args[0] != 1060:
-                raise
+    for table,column in (('ai_citation_snapshot','source_spans'),('ai_message','request_scope')):
+        columns=await connection.run_sync(lambda sync: {item['name'] for item in
+            inspect(sync).get_columns(table)})
+        if column not in columns:
+            try:
+                await connection.exec_driver_sql(f'ALTER TABLE {table} ADD COLUMN {column} JSON NULL')
+            except OperationalError as error:
+                # Concurrent additive initializers may have added the same column.
+                if not error.orig.args or error.orig.args[0] != 1060:
+                    raise
 
 
 async def main():

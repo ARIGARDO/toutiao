@@ -57,6 +57,7 @@ class MemoryTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(m['sequence']>result.through_sequence for m in result.messages))
             async with sessions() as s:
                 self.assertEqual(await s.scalar(select(func.count()).select_from(ChatMessage)),20)
+            self.assertEqual((await memory.snapshot(1,conversation))['messages'],snap['messages'])
             again=await memory.prepare(1,conversation,budget=1536)
             self.assertEqual(again.status,'unchanged')
             self.assertEqual(manager.generate.await_count,1)

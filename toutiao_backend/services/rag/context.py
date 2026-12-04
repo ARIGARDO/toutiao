@@ -97,7 +97,8 @@ class ContextBuilder:
                 date=document.publish_time.isoformat() if document.publish_time else None
                 # This exact representation is the text intended for the generation prompt.
                 def charge(stop):
-                    value={'title':document.title,'publish_time':date,'text':document.clean.text[start:stop]}
+                    # Reserve a label at least as long as any permitted registry label.
+                    value={'label':'E100','title':document.title,'publish_time':date,'text':document.clean.text[start:stop]}
                     return self.counter.text(json.dumps(value,ensure_ascii=False)) + 64
                 low,high=start,end
                 while low < high:

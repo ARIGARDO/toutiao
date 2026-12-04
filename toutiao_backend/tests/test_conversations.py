@@ -41,6 +41,9 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
                 await store.history(2, conversation)
             with self.assertRaises(LookupError):
                 await store.append(2, conversation, 'user', '越权')
+            with self.assertRaises(LookupError):
+                await store.rename(2,conversation,'越权修改')
+            await store.rename(1,conversation,'已更名')
             with self.assertRaises(ValueError):
                 await store.append(1, conversation, 'system', '非法角色')
             with self.assertRaises(ValueError):
@@ -77,14 +80,18 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
             # Simulate the T01 old schema on the disposable database, then upgrade twice.
             async with engine.begin() as db_conn:
                 await db_conn.exec_driver_sql('ALTER TABLE ai_citation_snapshot DROP COLUMN source_spans')
+                await db_conn.exec_driver_sql('ALTER TABLE ai_message DROP COLUMN request_scope')
                 await ensure_schema(db_conn)
                 await ensure_schema(db_conn)
                 columns=await db_conn.run_sync(lambda sync:{c['name'] for c in inspect(sync).get_columns('ai_citation_snapshot')})
                 self.assertIn('source_spans',columns)
+                message_columns=await db_conn.run_sync(lambda sync:{c['name'] for c in inspect(sync).get_columns('ai_message')})
+                self.assertIn('request_scope',message_columns)
             async with sessions() as session:
                 snapshot=(await session.execute(select(CitationSnapshot))).scalar_one()
                 self.assertIsNone(snapshot.source_spans)
                 self.assertEqual(snapshot.text,'甲')
+                self.assertIsNone((await session.get(ChatMessage,assistant)).request_scope)
             concurrent_state = await store.state(1, conversation)
             results = await asyncio.gather(*(store.regenerate(1, conversation, assistant, value,
                 expected_revision=concurrent_state['revision'], expected_model=concurrent_state['model_id'])

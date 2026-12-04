@@ -78,18 +78,43 @@ class ConversationStore:
             row = await self._owned(session, user_id, conversation_id)
             return {'revision': row.revision, 'model_id': row.model_id}
 
-    async def begin_turn(self, user_id, conversation_id, content, settings):
+    async def begin_turn(self, user_id, conversation_id, content, settings, *, request_scope):
         _text(content,60000)
         async with self.sessions.begin() as session:
             conversation=await self._owned(session,user_id,conversation_id,lock=True)
             settings.select(conversation.model_id)
             row=ChatMessage(conversation_id=conversation.id,sequence=conversation.next_sequence,
-                            role='user',content=content)
+                            role='user',content=content,request_scope=request_scope)
             session.add(row)
             conversation.next_sequence+=1
             conversation.revision+=1
             await session.flush()
             return {'message_id':row.id,'revision':conversation.revision,'model_id':conversation.model_id}
+
+    async def regeneration_state(self,user_id,conversation_id):
+        async with self.sessions() as session:
+            conversation=await self._owned(session,user_id,conversation_id)
+            messages=(await session.execute(select(ChatMessage).where(
+                ChatMessage.conversation_id==conversation.id).order_by(ChatMessage.sequence.desc()).limit(2))).scalars().all()
+            if (len(messages)!=2 or messages[0].role!='assistant' or messages[1].role!='user'
+                    or not isinstance(messages[1].request_scope,dict)):
+                raise ValueError('latest answer or its original scope is unavailable')
+            return {'message_id':messages[0].id,'question':messages[1].content,
+                    'question_sequence':messages[1].sequence,'answer_sequence':messages[0].sequence,
+                    'request_scope':messages[1].request_scope,'revision':conversation.revision,
+                    'model_id':conversation.model_id}
+
+    async def record_resolution(self,user_id,conversation_id,turn,resolution):
+        async with self.sessions.begin() as session:
+            conversation=await self._owned(session,user_id,conversation_id,lock=True)
+            if conversation.revision!=turn['revision'] or conversation.model_id!=turn['model_id']:
+                raise RuntimeError('conversation changed during retrieval')
+            message=await session.get(ChatMessage,turn['message_id'])
+            if message is None or message.conversation_id!=conversation.id or message.role!='user':
+                raise RuntimeError('conversation turn changed')
+            scope=dict(message.request_scope or {})
+            scope['_resolved']=resolution
+            message.request_scope=scope
 
     async def commit_answer(self,user_id,conversation_id,turn,answer,citations):
         _text(answer,60000)
@@ -120,7 +145,7 @@ class ConversationStore:
                     start=item.start,end=item.end,source_spans=item.source_spans,text=item.text,source_url=None))
             return {'message_id':row.id,'answer_version_id':version.id}
 
-    async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model):
+    async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model, citations=()):
         _text(content, 60000)
         if type(expected_revision) is not int or expected_revision < 0:
             raise ValueError('invalid expected revision')
@@ -144,6 +169,13 @@ class ConversationStore:
             await session.execute(update(ConversationSummary).where(
                 ConversationSummary.conversation_id == conversation.id).values(valid=False))
             await session.flush()
+            for item in citations:
+                date=datetime.fromisoformat(item.publish_time) if item.publish_time else None
+                if date is not None and date.utcoffset() is not None:
+                    date=date.astimezone(timezone.utc).replace(tzinfo=None)
+                session.add(CitationSnapshot(answer_version_id=version.id,label=item.label,
+                    news_id=item.news_id,title=item.title,publish_time=date,source_revision=item.source_revision,
+                    start=item.start,end=item.end,source_spans=item.source_spans,text=item.text,source_url=None))
             return version.id
 
     async def change_model(self, user_id, conversation_id, model_id):
@@ -155,6 +187,14 @@ class ConversationStore:
                 row.revision += 1
                 await session.execute(update(ConversationSummary).where(
                     ConversationSummary.conversation_id == row.id).values(valid=False))
+
+    async def rename(self,user_id,conversation_id,title):
+        _text(title,200)
+        async with self.sessions.begin() as session:
+            row=await self._owned(session,user_id,conversation_id,lock=True)
+            if row.title!=title:
+                row.title=title
+                row.revision+=1
 
     async def citation_history(self,user_id,conversation_id,answer_version_id,source):
         async with self.sessions() as session:

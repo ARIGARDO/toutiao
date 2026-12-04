@@ -11,6 +11,7 @@ from services.rag.budget import ConservativeCounter, allocate_budget
 from services.rag.context import ContextBuilder
 from services.rag.evidence import EvidenceRegistry
 from services.rag.generation import AnswerDraft, GenerationService, SYSTEM
+from services.rag.reference import resolve_reference
 
 
 class AnswerRequest(BaseModel):
@@ -30,33 +31,84 @@ class AnswerService:
         self.generator=GenerationService(answer_manager or manager)
         self.counter=ConservativeCounter()
 
-    async def answer(self,authorization,conversation_id,request,*,now=None):
+    async def _authenticate(self,authorization):
         if not isinstance(authorization,str) or not authorization.strip():
             raise PermissionError('authorization required')
         async with self.store.sessions() as session:
             principal=await get_current_user(authorization=authorization,db=session)
         if not isinstance(principal,User) or type(principal.id) is not int or principal.id<=0:
             raise PermissionError('authenticated principal required')
+        return principal
+
+    async def answer(self,authorization,conversation_id,request,*,now=None):
+        principal=await self._authenticate(authorization)
         request=AnswerRequest.model_validate(request)
         if not request.question.strip(): raise ValueError('blank question')
-        turn=await self.store.begin_turn(principal.id,conversation_id,request.question,self.manager.settings)
+        now=now or datetime.now(ZoneInfo('Asia/Shanghai'))
+        if not isinstance(now,datetime) or now.utcoffset() is None:
+            raise ValueError('timezone-aware reference time required')
+        scope=request.model_dump(exclude={'question'})
+        scope['reference_time']=now.isoformat()
+        turn=await self.store.begin_turn(principal.id,conversation_id,request.question,self.manager.settings,
+                                         request_scope=scope)
+        return await self._run(principal,conversation_id,request,turn,now=now)
+
+    async def regenerate(self,authorization,conversation_id):
+        principal=await self._authenticate(authorization)
+        turn=await self.store.regeneration_state(principal.id,conversation_id)
+        self.manager.settings.select(turn['model_id'])
+        scope=dict(turn['request_scope'])
+        try:
+            reference=datetime.fromisoformat(scope.pop('reference_time'))
+            if reference.utcoffset() is None: raise ValueError('naive reference')
+            turn['resolution']=scope.pop('_resolved')
+        except (KeyError,TypeError,ValueError):
+            raise ValueError('original time reference or resolved scope is unavailable') from None
+        request=AnswerRequest.model_validate({'question':turn['question'],**scope})
+        return await self._run(principal,conversation_id,request,turn,now=reference,regenerate=True)
+
+    async def _run(self,principal,conversation_id,request,turn,*,now=None,regenerate=False):
         spec=self.generator.manager.settings.select(turn['model_id'])
         capacity=spec.capabilities.context_window
         reserve=max(2048,spec.max_output_tokens)
         plan=allocate_budget(SYSTEM,request.question,counter=self.counter,model_capacity=capacity,
                              output_tokens=reserve,tool_schema=json.dumps(AnswerDraft.model_json_schema()))
-        memory=await self.memory.prepare(principal.id,conversation_id,budget=plan.history_tokens,
-                                         exclude_message_id=turn['message_id'])
+        memory_args=({'exclude_from_sequence':turn['question_sequence'],
+                      'expected_last_sequence':turn['answer_sequence']} if regenerate else
+                     {'exclude_message_id':turn['message_id']})
+        memory=await self.memory.prepare(principal.id,conversation_id,budget=plan.history_tokens,**memory_args)
         state=await self.store.state(principal.id,conversation_id)
         if state['revision']!=turn['revision'] or state['model_id']!=turn['model_id']:
             raise RuntimeError('conversation changed during preparation')
+        if regenerate:
+            if not isinstance(turn['resolution'],dict) or 'reference' not in turn['resolution']:
+                raise ValueError('original reference resolution is unavailable')
+            reference=turn['resolution']['reference']
+            reference_status='reused' if reference else 'not_needed'
+        elif request.news_id is not None:
+            reference=None
+            reference_status='not_needed'
+        else:
+            resolved=await resolve_reference(request.question,memory,self.manager,model_id=turn['model_id'])
+            if resolved['status']=='clarification_required':
+                return {'status':'clarification_required','reason':'unresolved_reference','answer':'','evidence':[]}
+            reference=resolved['reference']
+            reference_status=resolved['status']
         now=now or datetime.now(ZoneInfo('Asia/Shanghai'))
         result=await self.search.search(request.question,now=now,news_id=request.news_id,
-            category_id=request.category_id,rewrite=request.rewrite,model_id=turn['model_id'],include_criteria=True)
+            category_id=request.category_id,rewrite=request.rewrite,model_id=turn['model_id'],include_criteria=True,
+            context_terms=reference)
         if result['status']!='ok':
             return {'status':result['status'],'evidence':[],'answer':'',
                     'retrieval':{key:value for key,value in result.items() if key not in {'evidence','_criteria'}}}
         criteria=result['_criteria']
+        resolution={'criteria':criteria.model_dump(mode='json') if criteria is not None else None,
+                    'time_kind':result.get('time_kind'),'reference':reference}
+        if regenerate:
+            if resolution!=turn['resolution']:
+                return {'status':'scope_changed','answer':'','citations':[]}
+        else:
+            await self.store.record_resolution(principal.id,conversation_id,turn,resolution)
         indexer=self.search.retrieval.validator
         schema=self.counter.text(json.dumps(AnswerDraft.model_json_schema(),ensure_ascii=False))+64
         empty=json.dumps({'question':request.question,'evidence':[]},ensure_ascii=False)
@@ -85,8 +137,14 @@ class AnswerService:
             return {'status':'service_error','reason':'evidence_unavailable','answer':'','citations':[]}
         if fresh.items!=registry.items:
             return {'status':'stale_evidence','answer':'','citations':[]}
-        saved=await self.store.commit_answer(principal.id,conversation_id,turn,
-                                             generated['answer'],generated['citations'])
+        if regenerate:
+            version_id=await self.store.regenerate(principal.id,conversation_id,turn['message_id'],
+                generated['answer'],expected_revision=turn['revision'],expected_model=turn['model_id'],
+                citations=generated['citations'])
+            saved={'message_id':turn['message_id'],'answer_version_id':version_id}
+        else:
+            saved=await self.store.commit_answer(principal.id,conversation_id,turn,
+                                                 generated['answer'],generated['citations'])
         generated.update(saved, memory_status=memory.status,
-                         retrieval_count=result.get('retrieval_count'))
+                         reference_status=reference_status,retrieval_count=result.get('retrieval_count'))
         return generated

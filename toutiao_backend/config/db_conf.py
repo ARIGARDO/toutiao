@@ -46,6 +46,7 @@ ASYNC_DATABASE_URL = (
 async_engine = create_async_engine(
     ASYNC_DATABASE_URL,
     echo=DEBUG,          # 开发模式下输出 SQL 日志
+    hide_parameters=True, # 会话消息、令牌等参数不得写入 SQL 日志
     pool_size=10,        # 连接池中保持的持久连接数
     max_overflow=20,     # 连接池允许创建的额外连接数
 )
