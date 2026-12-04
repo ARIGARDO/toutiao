@@ -1,0 +1,101 @@
+"""S05 authenticated AI model and conversation management endpoints."""
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from config.db_conf import AsyncSessionLocal
+from config.llm_conf import load_model_settings, ModelConfigError
+from models.conversation import Conversation
+from models.users import User
+from services.conversations.store import ConversationStore
+from utils.auth import get_current_user
+
+router=APIRouter(prefix='/api/v1/ai',tags=['ai-v1'])
+
+
+class CreateConversation(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    title: str=Field(min_length=1,max_length=200)
+    model_id: str=Field(min_length=1,max_length=80)
+
+
+class RenameConversation(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    title: str=Field(min_length=1,max_length=200)
+
+
+def verified_model(settings,model_id):
+    """Expose only the S01/S04 validated Agnes integration."""
+    try:
+        selected=settings.select(model_id)
+    except ModelConfigError:
+        raise HTTPException(400,'无效模型') from None
+    if (selected.id!=model_id or selected.id!='agnes-flash' or selected.model!='agnes-3.0-flash'
+            or not selected.capabilities.streaming or not selected.capabilities.structured_output
+            or not selected.capabilities.structured_method):
+        raise HTTPException(400,'模型尚未完成验证')
+    return selected
+
+
+@router.get('/models')
+async def models_list(user: User=Depends(get_current_user)):
+    try:
+        settings=load_model_settings()
+        selected=verified_model(settings,'agnes-flash')
+    except ModelConfigError:
+        raise HTTPException(503,'模型配置不可用') from None
+    except HTTPException:
+        return {'models':[]}
+    return {'models':[{'id':selected.id,'label':selected.label,'context_capacity':'declared',
+                       'token_counter':selected.capabilities.token_counter}]}
+
+
+@router.post('/conversations',status_code=201)
+async def create_conversation(body:CreateConversation,user:User=Depends(get_current_user)):
+    try:
+        settings=load_model_settings()
+    except ModelConfigError:
+        raise HTTPException(503,'模型配置不可用') from None
+    verified_model(settings,body.model_id)
+    try:
+        identifier=await ConversationStore(AsyncSessionLocal).create(user.id,body.title,body.model_id)
+    except ValueError:
+        raise HTTPException(422,'会话标题无效') from None
+    return {'id':identifier}
+
+
+@router.get('/conversations')
+async def list_conversations(user:User=Depends(get_current_user)):
+    async with AsyncSessionLocal() as session:
+        rows=(await session.execute(select(Conversation).where(Conversation.user_id==user.id)
+              .order_by(Conversation.created_at.desc(),Conversation.id.desc()).limit(100))).scalars().all()
+        return {'conversations':[{'id':r.id,'title':r.title,'model_id':r.model_id,
+                                   'created_at':r.created_at.isoformat()+'Z'} for r in rows]}
+
+
+@router.get('/conversations/{conversation_id}')
+async def read_conversation(conversation_id:str,user:User=Depends(get_current_user)):
+    try:
+        history=await ConversationStore(AsyncSessionLocal).history(user.id,conversation_id)
+    except (LookupError,ValueError):
+        raise HTTPException(404,'会话不存在') from None
+    return {'messages':[{'id':i,'sequence':n,'role':role,'content':content} for i,n,role,content in history]}
+
+
+@router.patch('/conversations/{conversation_id}')
+async def rename_conversation(conversation_id:str,body:RenameConversation,user:User=Depends(get_current_user)):
+    try:
+        await ConversationStore(AsyncSessionLocal).rename(user.id,conversation_id,body.title)
+    except LookupError:
+        raise HTTPException(404,'会话不存在') from None
+    except ValueError:
+        raise HTTPException(422,'输入无效') from None
+    return {'ok':True}
+
+
+@router.delete('/conversations/{conversation_id}',status_code=204)
+async def delete_conversation(conversation_id:str,user:User=Depends(get_current_user)):
+    try:
+        await ConversationStore(AsyncSessionLocal).remove(user.id,conversation_id)
+    except (LookupError,ValueError):
+        raise HTTPException(404,'会话不存在') from None
+    return Response(status_code=204)
