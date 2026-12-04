@@ -19,6 +19,7 @@ from services.rag.local_models import LocalModel
 from services.rag.chunking import Chunker
 from services.rag.vector_store import VectorStore
 from services.rag.context import ContextBuilder
+from services.rag.evidence import EvidenceRegistry
 
 ROOT=Path(__file__).resolve().parents[2]
 
@@ -62,6 +63,15 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             document=await source.read(1)
             self.assertEqual(result[0].text,document.clean.text[result[0].start:result[0].end])
             self.assertEqual(result[0].source_spans,document.clean.spans[result[0].start:result[0].end])
+            registry=await EvidenceRegistry.register(indexer,result,criteria=scope,budget=8000)
+            self.assertTrue(registry.items)
+            foreign,_=store.client.scroll(store.collection,scroll_filter=store.news_filter(2),limit=1,with_payload=True)
+            denied=await builder.build([{'id':str(foreign[0].id)}],criteria=scope,budget=8000)
+            self.assertEqual(denied,[])
+            async with sessions.begin() as session:
+                row=await session.get(News,1)
+                row.content='新闻已更新。'
+            self.assertEqual((await EvidenceRegistry.register(indexer,result,criteria=scope,budget=8000)).items,())
         finally:
             await asyncio.to_thread(model.close)
             if any(x.alias_name==name for x in store.client.get_aliases().aliases):
