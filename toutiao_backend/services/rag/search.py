@@ -112,3 +112,64 @@ class SearchCoordinator:
         except Exception:
             return {'status': 'service_error', 'reason': 'retrieval_unavailable',
                     'coverage': coverage, 'evidence': []}
+
+
+async def _verify_reranker(path, manifest_path):
+    """Verify the S01 locked reranker artifacts before opening a search service."""
+    import hashlib
+    import json
+    from pathlib import Path
+    root = Path(path).resolve()
+    manifest = json.loads(Path(manifest_path).read_text(encoding='utf-8'))
+    entry = next((item for item in manifest if item.get('model') == 'BAAI/bge-reranker-base'), None)
+    if not entry or not isinstance(entry.get('sha256'), dict) or not entry['sha256']:
+        raise ValueError('Verified reranker manifest required')
+    def verify():
+        for name, expected in entry['sha256'].items():
+            artifact = (root / name).resolve()
+            if not artifact.is_relative_to(root):
+                raise ValueError('Invalid reranker manifest path')
+            with artifact.open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            if digest != expected:
+                raise ValueError('Reranker artifact differs from locked manifest')
+    await asyncio.to_thread(verify)
+
+
+def open_search(config, sessions, reranker_path, *, manager=None):
+    """Own both local model adapters and Qdrant client; caller owns database sessions."""
+    from contextlib import asynccontextmanager
+    import json
+    from .local_models import LocalModel
+    from .vector_store import VectorStore
+    from services.indexing.source import NewsSource
+    from services.indexing.queue import TaskQueue
+    from services.indexing.engine import Indexer, settle
+
+    @asynccontextmanager
+    async def lifetime():
+        identity = await asyncio.to_thread(config.identity)
+        await _verify_reranker(reranker_path, config.model_manifest)
+        store = VectorStore(config.qdrant_url, config.version, identity=identity, alias=config.alias)
+        embedding = reranker = None
+        try:
+            await asyncio.to_thread(store.check_active)
+            embedding = LocalModel(config.embedding_path, device=config.device)
+            reranker = LocalModel(reranker_path, kind='reranker', device=config.device)
+            legacy = json.loads(config.legacy_manifest.read_text()) if config.legacy_manifest else None
+            source = NewsSource(sessions, legacy_manifest=legacy)
+            queue = TaskQueue(sessions, store.collection, config.alias)
+            validator = Indexer(source, queue, None, None, store)
+            yield SearchCoordinator(RetrievalService(SearchBranches(store, embedding), validator, reranker),
+                                    manager=manager)
+        finally:
+            try:
+                if embedding is not None:
+                    await settle(asyncio.to_thread(embedding.close))
+            finally:
+                try:
+                    if reranker is not None:
+                        await settle(asyncio.to_thread(reranker.close))
+                finally:
+                    await settle(asyncio.to_thread(store.close))
+    return lifetime()
