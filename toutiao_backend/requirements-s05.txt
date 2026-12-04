@@ -1,0 +1,3 @@
+# S05 container requirements reuse the existing locked backend and retrieval stack.
+-r requirements-s01-retrieval.txt
+httpx==0.28.1

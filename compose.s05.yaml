@@ -1,0 +1,41 @@
+# Overlay: docker compose -f compose.local.yaml -f compose.s05.yaml up
+# Index/model configuration supplied by the operator; never mount an API-key file.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - '127.0.0.1:16333:6333'
+    volumes:
+      - ./.runtime/qdrant-compose:/qdrant/storage
+    environment:
+      QDRANT__TELEMETRY_DISABLED: 'true'
+  ai-backend:
+    build:
+      context: ./toutiao_backend
+      dockerfile: Dockerfile.s05
+    environment:
+      DB_HOST: mysql
+      DB_PORT: '3306'
+      DB_USER: toutiao
+      DB_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in project .env}
+      DB_NAME: news_app
+      REDIS_HOST: redis
+      REDIS_PORT: '6379'
+      AI_INDEX_CONFIG: /ai-config/index.json
+      AI_RERANKER_PATH: /models/bge-reranker-base
+      LLM_CONFIG_PATH: /ai-config/llm_models.json
+      Agnes_API_KEY: ${Agnes_API_KEY:?Set Agnes_API_KEY in environment}
+    volumes:
+      - ${S05_INDEX_CONFIG_DIR:?Set S05_INDEX_CONFIG_DIR}:/ai-config:ro
+      - ${S05_MODELS_DIR:?Set S05_MODELS_DIR}:/models:ro
+    ports:
+      - '127.0.0.1:8000:8000'
+    depends_on:
+      - mysql
+      - redis
+      - qdrant
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

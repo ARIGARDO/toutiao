@@ -1,0 +1,9 @@
+.env
+.env.*
+.venv
+__pycache__
+*.pyc
+*.log
+*.sqlite
+.pytest_cache
+config/llm_models.local.json

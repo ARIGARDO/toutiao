@@ -14,7 +14,9 @@ router = APIRouter(tags=['health'])
 
 async def news_probe():
     async with AsyncSessionLocal() as session:
-        await session.execute(text('SELECT 1'))
+        # Connectivity alone does not imply the news API schema exists.
+        await session.execute(text('SELECT id FROM news LIMIT 0'))
+        await session.execute(text('SELECT id FROM news_category LIMIT 0'))
 
 async def redis_probe():
     if not await redis_client.ping():

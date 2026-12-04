@@ -37,3 +37,39 @@ class RedisConfigTests(unittest.TestCase):
         output=subprocess.check_output([sys.executable,'-c',
             'from config.cache_conf import redis_client; print(redis_client.connection_pool.connection_kwargs["host"],redis_client.connection_pool.connection_kwargs["port"],redis_client.connection_pool.connection_kwargs["db"])'],env=env,text=True)
         self.assertEqual(output.strip(),'redis-test 6380 2')
+
+
+class ProbeSchemaTests(unittest.IsolatedAsyncioTestCase):
+    async def test_news_probe_checks_both_business_tables(self):
+        from routers.health import news_probe
+        from unittest.mock import MagicMock
+        session=MagicMock()
+        session.__aenter__=AsyncMock(return_value=session)
+        session.__aexit__=AsyncMock(return_value=None)
+        session.execute=AsyncMock()
+        with patch('routers.health.AsyncSessionLocal',return_value=session):
+            await news_probe()
+        queries=[str(call.args[0]) for call in session.execute.await_args_list]
+        self.assertEqual(queries,['SELECT id FROM news LIMIT 0','SELECT id FROM news_category LIMIT 0'])
+
+    @unittest.skipUnless(__import__('os').getenv('S05_MYSQL_TESTS')=='1','isolated MySQL required')
+    async def test_missing_news_tables_report_unavailable(self):
+        from pathlib import Path
+        from uuid import uuid4
+        import pymysql
+        from dotenv import dotenv_values
+        from sqlalchemy.ext.asyncio import create_async_engine,async_sessionmaker
+        from config.db_conf import async_engine
+        from routers.health import news_probe,probe
+        credentials=dotenv_values(Path(__file__).resolve().parents[2]/'.env')
+        name='s05_health_'+uuid4().hex[:12]
+        conn=pymysql.connect(host='127.0.0.1',user='root',password=credentials['MYSQL_ROOT_PASSWORD'],autocommit=True)
+        with conn.cursor() as cursor: cursor.execute(f'CREATE DATABASE {name}')
+        engine=create_async_engine(async_engine.url.set(database=name,username='root',password=credentials['MYSQL_ROOT_PASSWORD']))
+        try:
+            with patch('routers.health.AsyncSessionLocal',async_sessionmaker(engine)):
+                self.assertEqual(await probe(news_probe),'unavailable')
+        finally:
+            await engine.dispose()
+            with conn.cursor() as cursor: cursor.execute(f'DROP DATABASE {name}')
+            conn.close()
