@@ -258,6 +258,55 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class OfficialAdapterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_structured_stream_uses_official_schema_and_preserves_chunks(self):
+        requests=[]
+        class Bytes(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for index,text in enumerate(('{"value":','3}')):
+                    delta={'content':text}
+                    if index==0: delta['role']='assistant'
+                    chunk={'id':'synthetic','object':'chat.completion.chunk','choices':[
+                        {'index':0,'delta':delta,'finish_reason':None}]}
+                    yield ('data: '+json.dumps(chunk)+'\n\n').encode()
+                    await asyncio.sleep(0)
+                yield b'data: [DONE]\n\n'
+        async def handler(request):
+            requests.append(json.loads(request.content))
+            return httpx.Response(200,headers={'Content-Type':'text/event-stream'},stream=Bytes())
+        base=httpx.AsyncClient
+        class Client(base):
+            def __init__(self,**kwargs): super().__init__(**kwargs,transport=httpx.MockTransport(handler))
+        service=ModelManager(settings())
+        with patch.dict('os.environ',{'TEST_KEY':'synthetic-key'}),patch.object(httpx,'AsyncClient',Client):
+            chunks=[c async for c in service.stream(MESSAGES,response_schema=Answer)]
+        texts=[c.text for c in chunks if c.text]
+        self.assertEqual(texts,['{"value":','3}'])
+        self.assertTrue(chunks[-1].done)
+        self.assertEqual(requests[0]['response_format']['type'],'json_schema')
+        self.assertEqual(requests[0]['response_format']['json_schema']['schema']['required'],['value'])
+
+    async def test_structured_stream_rejects_truncation_even_with_valid_json(self):
+        class Bytes(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                for delta,reason in [({'role':'assistant','content':'{"value":3}'},None),({},stop_reason)]:
+                    chunk={'id':'synthetic','object':'chat.completion.chunk','choices':[
+                        {'index':0,'delta':delta,'finish_reason':reason}]}
+                    yield ('data: '+json.dumps(chunk)+'\n\n').encode()
+                yield b'data: [DONE]\n\n'
+        async def handler(request):
+            return httpx.Response(200,headers={'Content-Type':'text/event-stream'},stream=Bytes())
+        base=httpx.AsyncClient
+        class Client(base):
+            def __init__(self,**kwargs): super().__init__(**kwargs,transport=httpx.MockTransport(handler))
+        service=ModelManager(settings())
+        for stop_reason in ('length','content_filter','tool_calls'):
+            events=[]
+            with self.subTest(stop_reason=stop_reason),patch.dict('os.environ',{'TEST_KEY':'synthetic-key'}),patch.object(httpx,'AsyncClient',Client):
+                with self.assertRaises(LLMError):
+                    async for chunk in service.stream(MESSAGES,response_schema=Answer): events.append(chunk)
+            self.assertTrue(any(chunk.text for chunk in events))
+            self.assertFalse(any(chunk.done for chunk in events))
+
     async def test_official_adapters_and_owned_clients(self):
         for protocol in ['openai','anthropic']:
             http = httpx if protocol == 'openai' else httpx2

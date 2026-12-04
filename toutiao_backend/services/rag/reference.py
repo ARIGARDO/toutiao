@@ -1,8 +1,11 @@
 """Conservative history-only reference resolution; history is never evidence."""
 import json
+import logging
 import re
 from pydantic import BaseModel, ConfigDict, Field
 from .budget import ConservativeCounter
+
+logger=logging.getLogger(__name__)
 
 
 class ReferenceDraft(BaseModel):
@@ -35,5 +38,7 @@ async def resolve_reference(question,memory,manager,*,model_id):
                 or '\n' in reference or not any(reference in source for source in sources)):
             raise ValueError('unverifiable reference')
         return {'status':'resolved','reference':reference}
-    except Exception:
+    except Exception as error:
+        # The fallback is intentional; do not log history, model output or exception messages.
+        logger.warning('reference resolution fell back category=%s',type(error).__name__)
         return {'status':'clarification_required','reference':None}

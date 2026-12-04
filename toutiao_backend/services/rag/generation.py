@@ -141,11 +141,12 @@ class GenerationService:
                                            '不要输出代码围栏或其他文字。')
                 if self.counter.messages(messages).tokens+schema+actual_output_reserve+safety_tokens>limit:
                     raise ValueError('generation input exceeds application budget')
-                raw=''; emitted=''; usage=None; usage_source='unknown'
-                async with aclosing(self.manager.stream(messages,model_id=model_id)) as chunks:
+                raw=''; emitted=''; usage=None; usage_source='unknown'; finish_reason='unknown'
+                async with aclosing(self.manager.stream(messages,model_id=model_id,response_schema=AnswerDraft)) as chunks:
                     async for chunk in chunks:
                         if chunk.done:
                             usage=chunk.usage; usage_source=chunk.usage_source
+                            finish_reason=getattr(chunk,'finish_reason','unknown')
                             continue
                         raw+=chunk.text
                         if len(raw)>60000: raise ValueError('model output exceeds limit')
@@ -155,7 +156,7 @@ class GenerationService:
                             emitted=text
                 draft=AnswerDraft.model_validate_json(raw)
                 from types import SimpleNamespace
-                generated=SimpleNamespace(usage=usage,usage_source=usage_source)
+                generated=SimpleNamespace(usage=usage,usage_source=usage_source,finish_reason=finish_reason)
         except Exception as error:
             # Never log model output, source text, credentials, or exception messages.
             errors=(error.errors(include_input=False,include_context=False,include_url=False)
@@ -185,4 +186,5 @@ class GenerationService:
                 'input_estimate':counted.tokens+schema,'counter_method':counted.method,
                 'counter_exact':False,'output_reserved':actual_output_reserve,'effective_limit':limit,
                 'usage':getattr(generated,'usage',None),
-                'usage_source':getattr(generated,'usage_source','unknown')}
+                'usage_source':getattr(generated,'usage_source','unknown'),
+                'finish_reason':getattr(generated,'finish_reason','unknown')}

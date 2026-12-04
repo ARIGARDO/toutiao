@@ -13,6 +13,7 @@ import openai
 from langchain_anthropic import ChatAnthropic
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.runnables import RunnableSequence
 from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -61,6 +62,7 @@ class StreamDelta:
     done: bool = False
     usage: dict | None = None
     usage_source: Literal['actual', 'unknown'] = 'unknown'
+    finish_reason: Literal['stop', 'unknown'] = 'unknown'
 
 
 @asynccontextmanager
@@ -219,13 +221,19 @@ class ModelManager:
         except TimeoutError:
             raise LLMError('timeout', request_id) from None
 
-    async def stream(self, messages, *, model_id=None):
+    async def stream(self, messages, *, model_id=None, response_schema=None):
         """Consumer must close the iterator (use aclosing), including on early exit.
 
         The absolute budget includes consumer pauses and is checked at the next pull.
         No timer context spans yield: it must never cancel the consumer's own task.
         """
         spec, prompt, request_id = self._prepare(messages, model_id, 'streaming')
+        if response_schema is not None:
+            if not isinstance(response_schema,type) or not issubclass(response_schema,BaseModel):
+                raise LLMError('invalid_schema',request_id)
+            if (not spec.capabilities.structured_output or spec.protocol!='openai'
+                    or spec.capabilities.structured_method!='json_schema'):
+                raise LLMError('unsupported',request_id)
         policy = self.settings.policy
         loop = asyncio.get_running_loop()
         deadline = loop.time() + policy.total_timeout
@@ -248,7 +256,26 @@ class ModelManager:
                     async with AsyncExitStack() as stack:
                         async with asyncio.timeout(remaining()):
                             model = await stack.enter_async_context(self._factory(spec, policy))
+                        if response_schema is not None:
+                            # LangChain's public sequence first step is the bound chat
+                            # model with response_format. Stream raw chunks rather than
+                            # its partial JSON parser, then validate the complete JSON.
+                            structured=model.with_structured_output(response_schema.model_json_schema(),
+                                                                     method='json_schema',include_raw=False)
+                            if not isinstance(structured,RunnableSequence):
+                                raise OutputParserException('Unsupported structured stream adapter')
+                            model=structured.first
                         usage = None
+                        finish_reason='unknown'
+                        def check_finish(chunk):
+                            nonlocal finish_reason
+                            if response_schema is None:
+                                return
+                            reason=getattr(chunk,'response_metadata',{}).get('finish_reason')
+                            if reason is not None:
+                                if reason!='stop':
+                                    raise OutputParserException('Structured stream did not finish normally')
+                                finish_reason='stop'
                         chunks = await stack.enter_async_context(aclosing(model.astream(prompt)))
                         first_deadline = min(deadline, loop.time() + policy.first_content_timeout)
                         while True:
@@ -257,6 +284,7 @@ class ModelManager:
                             except StopAsyncIteration:
                                 raise OutputParserException('Empty model stream') from None
                             usage = self._usage(chunk) or usage
+                            check_finish(chunk)
                             if chunk.text:
                                 started = True
                                 break
@@ -267,10 +295,11 @@ class ModelManager:
                             except StopAsyncIteration:
                                 break
                             usage = self._usage(chunk) or usage
+                            check_finish(chunk)
                             if chunk.text:
                                 yield StreamDelta(spec.id, request_id, text=chunk.text)
                         yield StreamDelta(spec.id, request_id, done=True, usage=usage,
-                                          usage_source='actual' if usage else 'unknown')
+                                          usage_source='actual' if usage else 'unknown',finish_reason=finish_reason)
                         return
                 except asyncio.CancelledError:
                     raise

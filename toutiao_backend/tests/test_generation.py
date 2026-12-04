@@ -75,6 +75,19 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['citations'],[])
         self.assertEqual(closed,[True])
 
+    async def test_invalid_stream_logs_only_shape_not_model_content(self):
+        model=manager('unused')
+        async def stream(messages,**kwargs):
+            yield SimpleNamespace(text='PRIVATE-SYNTHETIC-CONTENT',done=False)
+            yield SimpleNamespace(done=True,usage=None,usage_source='unknown')
+        model.stream=stream
+        async def discard(text): pass
+        with self.assertLogs('services.rag.generation',level='WARNING') as captured:
+            result=await GenerationService(model).answer('测试',registry(),on_delta=discard)
+        self.assertEqual(result['status'],'service_error')
+        self.assertNotIn('PRIVATE-SYNTHETIC-CONTENT',' '.join(captured.output))
+        self.assertIn('json_invalid',' '.join(captured.output))
+
     def test_output_settings_are_separate_and_provider_bounded(self):
         original=settings()
         configured=answer_model_settings(original,output_tokens=512,declared_provider_max_output=700)

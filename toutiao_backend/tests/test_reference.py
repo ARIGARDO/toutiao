@@ -5,6 +5,16 @@ from services.rag.reference import ReferenceDraft, resolve_reference
 
 
 class ReferenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_failure_diagnostic_does_not_log_model_or_history(self):
+        memory=SimpleNamespace(summary='PRIVATE-HISTORY',messages=())
+        spec=SimpleNamespace(capabilities=SimpleNamespace(context_window=8192),max_output_tokens=256)
+        manager=SimpleNamespace(settings=SimpleNamespace(select=lambda _:spec),
+            structured=AsyncMock(side_effect=RuntimeError('PRIVATE-MODEL-ERROR')))
+        with self.assertLogs('services.rag.reference',level='WARNING') as captured:
+            result=await resolve_reference('它是什么？',memory,manager,model_id='test')
+        self.assertEqual(result['status'],'clarification_required')
+        self.assertNotIn('PRIVATE-',' '.join(captured.output))
+
     async def test_resolution_is_history_fragment_and_topic_switch_does_not_inherit(self):
         memory=SimpleNamespace(summary=None,messages=({'role':'user','content':'星海科技有什么新闻？'},))
         spec=SimpleNamespace(capabilities=SimpleNamespace(context_window=8192),max_output_tokens=256)
