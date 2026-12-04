@@ -173,7 +173,8 @@ class ConversationStore:
         result=[]
         for row in rows:
             document=documents.get(row.news_id) if documents is not None else None
-            status=('unknown' if documents is None else 'missing' if document is None else
+            status=('unknown' if documents is None else 'missing' if row.news_id not in documents else
+                    'changed' if document is None else
                     'current' if document.revision==row.source_revision else 'changed')
             result.append({'label':row.label,'news_id':row.news_id,'title':row.title,
                            'publish_time':row.publish_time.isoformat()+'Z' if row.publish_time else None,

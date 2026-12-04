@@ -119,6 +119,15 @@ class ContextIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await EvidenceRegistry.register(indexer,result,criteria=scope,budget=8000)).items,())
             snapshot=await conversations.citation_history(1,conversation,answer['answer_version_id'],source)
             self.assertEqual(snapshot[0]['source_status'],'changed')
+            async with sessions.begin() as session:
+                row=await session.get(News,1)
+                row.content=' '
+            snapshot=await conversations.citation_history(1,conversation,answer['answer_version_id'],source)
+            self.assertEqual(snapshot[0]['source_status'],'changed')
+            async with sessions.begin() as session:
+                await session.delete(await session.get(News,1))
+            snapshot=await conversations.citation_history(1,conversation,answer['answer_version_id'],source)
+            self.assertEqual(snapshot[0]['source_status'],'missing')
         finally:
             await asyncio.to_thread(model.close)
             if any(x.alias_name==name for x in store.client.get_aliases().aliases):
