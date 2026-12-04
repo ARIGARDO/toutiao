@@ -16,7 +16,7 @@ class EvidenceTests(unittest.IsolatedAsyncioTestCase):
                                          publish_time=datetime(2024,1,1),author=None))
         point=SimpleNamespace(id='point1',payload={'news_id':1,'source_revision':doc.revision,
             'chunk_index':0,'clean_start':0,'clean_end':len(doc.clean.text)})
-        indexer=SimpleNamespace(store=SimpleNamespace(collection='test',client=FakeClient([point])),
+        indexer=SimpleNamespace(store=SimpleNamespace(collection='test',client=FakeClient([point]),check_active=lambda:None),
             valid_points=AsyncMock(side_effect=lambda points:points),
             source=SimpleNamespace(read_many=AsyncMock(return_value={1:doc})))
         builder=ContextBuilder(indexer)

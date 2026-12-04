@@ -6,11 +6,12 @@ import unittest
 from uuid import uuid4
 import pymysql
 from dotenv import dotenv_values
-from sqlalchemy import select
+from sqlalchemy import select, inspect
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 from config.db_conf import async_engine
 from models.users import Base, User
-from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary
+from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary, CitationSnapshot
+from scripts.init_conversations import ensure_schema
 from services.conversations.store import ConversationStore
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +71,20 @@ class ConversationTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(versions), 2)
                 summary = (await session.execute(select(ConversationSummary))).scalar_one()
                 self.assertFalse(summary.valid)
+            async with sessions.begin() as session:
+                session.add(CitationSnapshot(answer_version_id=versions[0].id,label='E1',news_id=1,
+                    title='旧快照',source_revision='a'*64,start=0,end=1,text='甲',source_spans=[[0,1]]))
+            # Simulate the T01 old schema on the disposable database, then upgrade twice.
+            async with engine.begin() as db_conn:
+                await db_conn.exec_driver_sql('ALTER TABLE ai_citation_snapshot DROP COLUMN source_spans')
+                await ensure_schema(db_conn)
+                await ensure_schema(db_conn)
+                columns=await db_conn.run_sync(lambda sync:{c['name'] for c in inspect(sync).get_columns('ai_citation_snapshot')})
+                self.assertIn('source_spans',columns)
+            async with sessions() as session:
+                snapshot=(await session.execute(select(CitationSnapshot))).scalar_one()
+                self.assertIsNone(snapshot.source_spans)
+                self.assertEqual(snapshot.text,'甲')
             concurrent_state = await store.state(1, conversation)
             results = await asyncio.gather(*(store.regenerate(1, conversation, assistant, value,
                 expected_revision=concurrent_state['revision'], expected_model=concurrent_state['model_id'])

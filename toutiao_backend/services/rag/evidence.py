@@ -1,4 +1,5 @@
 """Only current, scoped original source spans may become citable evidence."""
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -70,6 +71,7 @@ class EvidenceRegistry:
             remaining-=cost
             items.append(Evidence(label,span.news_id,doc.title,date,span.text,span.start,span.end,
                          span.source_spans,span.revision,tuple(span.point_ids),f'/news/detail/{span.news_id}'))
+        await asyncio.to_thread(indexer.store.check_active)
         return cls(items)
 
     def prompt_evidence(self):

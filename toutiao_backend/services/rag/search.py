@@ -37,7 +37,7 @@ class SearchCoordinator:
         return (min(dates), max(dates)) if dates else (None, None)
 
     async def search(self, query, *, now, mode='hybrid_rerank', top_k=5,
-                     news_id=None, category_id=None, rewrite=False, model_id=None):
+                     news_id=None, category_id=None, rewrite=False, model_id=None, include_criteria=False):
         started = perf_counter()
         SearchBranches.validate(query, 30)
         if mode not in RetrievalService.MODES or type(top_k) is not int or not 1 <= top_k <= 5:
@@ -47,6 +47,8 @@ class SearchCoordinator:
                 raise ValueError('Scope identifiers must be positive integers')
         if type(rewrite) is not bool:
             raise ValueError('rewrite must be boolean')
+        if type(include_criteria) is not bool:
+            raise ValueError('include_criteria must be boolean')
         original = query.strip()
         unscoped = news_id is None and category_id is None
         if unscoped and original in {'你好', '您好', '嗨', 'hello', 'Hello'}:
@@ -106,6 +108,8 @@ class SearchCoordinator:
                           time_kind=time.kind, time_source=time.source,
                           rewrite_status=analysis.rewrite_status, retrieval_count=searches)
             result['attempts'] = attempts
+            if include_criteria:
+                result['_criteria'] = criteria
             result['coverage_seconds'] = coverage_seconds
             result['total_seconds'] = perf_counter() - started
             return result

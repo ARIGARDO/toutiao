@@ -2,6 +2,8 @@
 import asyncio
 import sys
 from pathlib import Path
+from sqlalchemy import inspect
+from sqlalchemy.exc import OperationalError
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from config.db_conf import async_engine
 from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary, CitationSnapshot
@@ -11,10 +13,23 @@ TABLES = [Conversation.__table__, ChatMessage.__table__, AnswerVersion.__table__
           ConversationSummary.__table__, CitationSnapshot.__table__]
 
 
+async def ensure_schema(connection):
+    await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=TABLES))
+    columns=await connection.run_sync(lambda sync: {item['name'] for item in
+        inspect(sync).get_columns('ai_citation_snapshot')})
+    if 'source_spans' not in columns:
+        try:
+            await connection.exec_driver_sql('ALTER TABLE ai_citation_snapshot ADD COLUMN source_spans JSON NULL')
+        except OperationalError as error:
+            # Concurrent additive initializers may have added the same column.
+            if not error.orig.args or error.orig.args[0] != 1060:
+                raise
+
+
 async def main():
     try:
         async with async_engine.begin() as connection:
-            await connection.run_sync(lambda sync: Base.metadata.create_all(sync, tables=TABLES))
+            await ensure_schema(connection)
     finally:
         await async_engine.dispose()
 

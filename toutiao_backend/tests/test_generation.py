@@ -2,7 +2,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from services.rag.evidence import Evidence, EvidenceRegistry
-from services.rag.generation import AnswerDraft, GenerationService, plain_output
+from services.rag.generation import AnswerDraft, GenerationService, plain_output, answer_model_settings
+from tests.test_llm_conf import settings
 
 
 def registry():
@@ -17,6 +18,16 @@ def manager(answer,status='complete',capacity=8192,output=256):
 
 
 class GenerationTests(unittest.IsolatedAsyncioTestCase):
+    def test_output_settings_are_separate_and_provider_bounded(self):
+        original=settings()
+        configured=answer_model_settings(original,output_tokens=512,declared_provider_max_output=700)
+        self.assertEqual(original.select().max_output_tokens,64)
+        self.assertEqual(configured.select().max_output_tokens,512)
+        with self.assertRaises(ValueError):
+            answer_model_settings(original,output_tokens=512,declared_provider_max_output=200)
+        with self.assertRaises(ValueError):
+            answer_model_settings(original,output_tokens=2048,declared_provider_max_output=10000)
+
     async def test_citations_fail_closed_and_budget(self):
         model=manager('自编事实[E1]，虚构[E999]')
         result=await GenerationService(model).answer('测试',registry())

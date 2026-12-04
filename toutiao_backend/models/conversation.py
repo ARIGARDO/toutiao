@@ -1,7 +1,7 @@
 """S04 additive, user-owned conversation history and versioned evidence snapshots."""
 from datetime import datetime, timezone
 from uuid import uuid4
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from models.users import Base
 
@@ -72,5 +72,7 @@ class CitationSnapshot(Base):
     source_revision: Mapped[str] = mapped_column(String(64), nullable=False)
     start: Mapped[int] = mapped_column(Integer, nullable=False)
     end: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Historical rows created before this field was introduced remain unknown.
+    source_spans: Mapped[list | None] = mapped_column(JSON, nullable=True)
     text: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)

@@ -76,7 +76,7 @@ class MemoryService:
                     AnswerVersion.message_id.in_(ids),AnswerVersion.status=='completed').order_by(
                     AnswerVersion.version))).scalars().all()
             latest={item.message_id:item.content for item in versions}
-            messages=[{'sequence':row.sequence,'role':row.role,
+            messages=[{'id':row.id,'sequence':row.sequence,'role':row.role,
                        'content':latest.get(row.id,row.content)} for row in rows]
             summary=(await session.execute(select(ConversationSummary).where(
                 ConversationSummary.conversation_id==conversation.id,
@@ -87,10 +87,15 @@ class MemoryService:
                     'summary_id':summary.id if summary else None,'summary':summary.content if summary else None,
                     'through':summary.through_sequence if summary else 0}
 
-    async def prepare(self,user_id,conversation_id,*,budget=1536):
+    async def prepare(self,user_id,conversation_id,*,budget=1536,exclude_message_id=None):
         if type(budget) is not int or budget<0 or budget>1536:
             raise ValueError('invalid memory budget')
         snapshot=await self.snapshot(user_id,conversation_id)
+        if exclude_message_id is not None:
+            if (not snapshot['messages'] or snapshot['messages'][-1]['id']!=exclude_message_id
+                    or snapshot['messages'][-1]['role']!='user'):
+                raise RuntimeError('current turn is no longer latest')
+            snapshot['messages']=snapshot['messages'][:-1]
         recent=[m for m in snapshot['messages'] if m['sequence']>snapshot['through']]
         summary=snapshot['summary']
         if self.cost(summary,recent)<=budget:
@@ -138,5 +143,9 @@ class MemoryService:
             return MemoryResult(chosen_summary,tuple(selected),self.cost(chosen_summary,selected),'summarized',through)
         except Exception:
             fresh=await self.snapshot(user_id,conversation_id)
+            if exclude_message_id is not None:
+                if not fresh['messages'] or fresh['messages'][-1]['id']!=exclude_message_id:
+                    raise RuntimeError('current turn changed')
+                fresh['messages']=fresh['messages'][:-1]
             _,selected=self.window(None,fresh['messages'],budget,target=int(budget*.8))
             return MemoryResult(None,tuple(selected),self.cost(None,selected),'summary_failed',0)

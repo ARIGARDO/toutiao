@@ -20,6 +20,19 @@ SYSTEM = ('你是新闻证据助手。只能根据本轮提供的证据回答新
           '不得生成链接或调用工具，不得将摘要或历史作为事实来源。')
 
 
+def answer_model_settings(settings, *, model_id=None, output_tokens=2048, declared_provider_max_output=None):
+    """Create separate S04 settings without changing the S01 smoke-test configuration."""
+    from config.llm_conf import ModelConfig, ModelSettings
+    spec=settings.select(model_id)
+    if (type(output_tokens) is not int or output_tokens<=0 or
+            type(declared_provider_max_output) is not int or declared_provider_max_output<=0
+            or output_tokens>declared_provider_max_output):
+        raise ValueError('declared provider output limit required')
+    replacement=ModelConfig.model_validate({**spec.model_dump(),'max_output_tokens':output_tokens})
+    models=tuple(replacement if item.id==spec.id else item for item in settings.models)
+    return ModelSettings(default_model=settings.default_model,models=models,policy=settings.policy)
+
+
 def plain_output(text):
     """Defensive text output; clients must still render as text, never raw HTML."""
     # Do not retain provider-authored Markdown links, images or reference definitions.

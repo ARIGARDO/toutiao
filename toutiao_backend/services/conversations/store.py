@@ -1,6 +1,7 @@
 """Short-transaction, owner-scoped conversation mutations and reads."""
 from sqlalchemy import select, update
-from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary
+from datetime import datetime, timezone
+from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary, CitationSnapshot
 
 
 def _id(value):
@@ -77,6 +78,48 @@ class ConversationStore:
             row = await self._owned(session, user_id, conversation_id)
             return {'revision': row.revision, 'model_id': row.model_id}
 
+    async def begin_turn(self, user_id, conversation_id, content, settings):
+        _text(content,60000)
+        async with self.sessions.begin() as session:
+            conversation=await self._owned(session,user_id,conversation_id,lock=True)
+            settings.select(conversation.model_id)
+            row=ChatMessage(conversation_id=conversation.id,sequence=conversation.next_sequence,
+                            role='user',content=content)
+            session.add(row)
+            conversation.next_sequence+=1
+            conversation.revision+=1
+            await session.flush()
+            return {'message_id':row.id,'revision':conversation.revision,'model_id':conversation.model_id}
+
+    async def commit_answer(self,user_id,conversation_id,turn,answer,citations):
+        _text(answer,60000)
+        if not isinstance(citations,(list,tuple)):
+            raise ValueError('invalid citations')
+        async with self.sessions.begin() as session:
+            conversation=await self._owned(session,user_id,conversation_id,lock=True)
+            if conversation.revision!=turn['revision'] or conversation.model_id!=turn['model_id']:
+                raise RuntimeError('conversation changed during generation')
+            latest=(await session.execute(select(ChatMessage).where(
+                ChatMessage.conversation_id==conversation.id).order_by(ChatMessage.sequence.desc())
+                .limit(1))).scalar_one_or_none()
+            if latest is None or latest.id!=turn['message_id'] or latest.role!='user':
+                raise RuntimeError('conversation turn changed')
+            row=ChatMessage(conversation_id=conversation.id,sequence=conversation.next_sequence,
+                            role='assistant',content=answer)
+            session.add(row); conversation.next_sequence+=1; conversation.revision+=1
+            await session.flush()
+            version=AnswerVersion(message_id=row.id,version=1,content=answer,status='completed',
+                                  model_id=conversation.model_id)
+            session.add(version); await session.flush()
+            for item in citations:
+                date=datetime.fromisoformat(item.publish_time) if item.publish_time else None
+                if date is not None and date.utcoffset() is not None:
+                    date=date.astimezone(timezone.utc).replace(tzinfo=None)
+                session.add(CitationSnapshot(answer_version_id=version.id,label=item.label,
+                    news_id=item.news_id,title=item.title,publish_time=date,source_revision=item.source_revision,
+                    start=item.start,end=item.end,source_spans=item.source_spans,text=item.text,source_url=None))
+            return {'message_id':row.id,'answer_version_id':version.id}
+
     async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model):
         _text(content, 60000)
         if type(expected_revision) is not int or expected_revision < 0:
@@ -112,6 +155,32 @@ class ConversationStore:
                 row.revision += 1
                 await session.execute(update(ConversationSummary).where(
                     ConversationSummary.conversation_id == row.id).values(valid=False))
+
+    async def citation_history(self,user_id,conversation_id,answer_version_id,source):
+        async with self.sessions() as session:
+            conversation=await self._owned(session,user_id,conversation_id)
+            version=(await session.execute(select(AnswerVersion).join(ChatMessage,
+                AnswerVersion.message_id==ChatMessage.id).where(
+                AnswerVersion.id==answer_version_id,ChatMessage.conversation_id==conversation.id))).scalar_one_or_none()
+            if version is None:
+                raise LookupError('answer not found')
+            rows=(await session.execute(select(CitationSnapshot).where(
+                CitationSnapshot.answer_version_id==version.id).order_by(CitationSnapshot.label))).scalars().all()
+        try:
+            documents=await source.read_many(sorted({row.news_id for row in rows}))
+        except Exception:
+            documents=None
+        result=[]
+        for row in rows:
+            document=documents.get(row.news_id) if documents is not None else None
+            status=('unknown' if documents is None else 'missing' if document is None else
+                    'current' if document.revision==row.source_revision else 'changed')
+            result.append({'label':row.label,'news_id':row.news_id,'title':row.title,
+                           'publish_time':row.publish_time.isoformat()+'Z' if row.publish_time else None,
+                           'text':row.text,'start':row.start,'end':row.end,'source_spans':row.source_spans,
+                           'source_revision':row.source_revision,'source_url':row.source_url,
+                           'source_status':status,'position_status':'known' if row.source_spans is not None else 'unknown'})
+        return result
 
     async def remove(self, user_id, conversation_id):
         async with self.sessions.begin() as session:
