@@ -36,6 +36,7 @@ class ConversationStore:
         check_request(request_id)
         row.status='completed'
         row.answer_version_id=version_id
+        row.partial_text=None
         from services.chat.guard import begin_commit
         begin_commit(request_id)
 

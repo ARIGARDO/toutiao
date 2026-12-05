@@ -1,6 +1,6 @@
-"""Durable per-user idempotency records; no raw keys or message bodies."""
+"""Durable request state; terminal partial text is private and unverified."""
 from datetime import datetime
-from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from models.users import Base
 from models.conversation import uid,utcnow
@@ -17,5 +17,6 @@ class ChatRequestState(Base):
     status: Mapped[str]=mapped_column(String(16),nullable=False,default='pending')
     answer_version_id: Mapped[str | None]=mapped_column(String(32),nullable=True)
     result_code: Mapped[str | None]=mapped_column(String(40),nullable=True)
+    partial_text: Mapped[str | None]=mapped_column(Text,nullable=True)
     created_at: Mapped[datetime]=mapped_column(DateTime,nullable=False,default=utcnow)
     updated_at: Mapped[datetime]=mapped_column(DateTime,nullable=False,default=utcnow,onupdate=utcnow)

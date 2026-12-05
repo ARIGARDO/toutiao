@@ -49,6 +49,11 @@ async def ensure_schema(connection):
                 await connection.exec_driver_sql(f'ALTER TABLE ai_chat_request ADD COLUMN {column} VARCHAR({size}) NULL')
             except OperationalError as error:
                 if not error.orig.args or error.orig.args[0] != 1060: raise
+    if 'partial_text' not in request_columns:
+        try:
+            await connection.exec_driver_sql('ALTER TABLE ai_chat_request ADD COLUMN partial_text TEXT NULL')
+        except OperationalError as error:
+            if not error.orig.args or error.orig.args[0] != 1060: raise
 
 
 async def main():

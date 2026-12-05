@@ -44,25 +44,40 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             request=results[0]['id']
             with self.assertRaises(LookupError): await service.transition(2,request,'pending','generating')
             await service.transition(1,request,'pending','generating')
+            await service.append_partial(1,request,'人工')
+            await service.append_partial(1,request,'增量')
+            for invalid in ('',None,'中'*20001):
+                with self.assertRaises(ValueError): await service.append_partial(1,request,invalid)
+            with self.assertRaises(LookupError): await service.append_partial(2,request,'越权')
+            self.assertIsNone((await service.read(1,request))['partial_text'])
             await service.transition(1,request,'generating','cancelled')
+            partial=await service.read(1,request)
+            self.assertEqual(partial['partial_text'],'人工增量')
+            self.assertTrue(partial['partial_text_unverified'])
+            with self.assertRaises(RequestConflict): await service.append_partial(1,request,'迟到')
             with self.assertRaises(ValueError): await service.transition(1,request,'generating','completed')
             self.assertEqual((await service.claim(1,first,'a'*16,payload))['status'],'cancelled')
             turn=await conversations.begin_turn(1,first,'测试',SimpleNamespace(select=lambda _:None),request_scope={})
             active=await service.claim(1,first,'z'*16,{'operation':'answer','question':'测试'})
             await service.transition(1,active['id'],'pending','generating')
+            await service.append_partial(1,active['id'],'完成前内容')
             with guard_scope(RequestGuard(active['id'])):
                 with self.assertRaises(RuntimeError):
                     await conversations.commit_answer(1,first,turn,'回答',[],request_id='f'*32)
             self.assertEqual(len(await conversations.history(1,first)),1)
+            async with sessions() as session:
+                self.assertEqual((await session.get(ChatRequestState,active['id'])).partial_text,'完成前内容')
             with guard_scope(RequestGuard(active['id'])):
                 answer=await conversations.commit_answer(1,first,turn,'回答',[],request_id=active['id'])
             async with sessions() as session:
                 row=await session.get(ChatRequestState,active['id'])
                 self.assertEqual(row.status,'completed')
                 self.assertEqual(row.answer_version_id,answer['answer_version_id'])
+                self.assertIsNone(row.partial_text)
             async with engine.begin() as db:
                 await db.exec_driver_sql('ALTER TABLE ai_chat_request DROP COLUMN answer_version_id')
                 await db.exec_driver_sql('ALTER TABLE ai_chat_request DROP COLUMN result_code')
+                await db.exec_driver_sql('ALTER TABLE ai_chat_request DROP COLUMN partial_text')
                 await ensure_schema(db)
                 await ensure_schema(db)
             async with sessions() as session:
@@ -77,14 +92,26 @@ class RequestTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await service.claim(1,first,'n'*16,{'question':'无结果'}))['result_code'],'no_evidence')
             crashed=await service.claim(1,first,'q'*16,{'operation':'answer','question':'中断'})
             await service.transition(1,crashed['id'],'pending','generating')
+            await service.append_partial(1,crashed['id'],'崩溃前内容')
             await service.heartbeat(1,crashed['id'])
             self.assertEqual((await service.read(1,crashed['id']))['status'],'generating')
             with self.assertRaises(LookupError): await service.read(2,crashed['id'])
             async with sessions.begin() as session:
                 await session.execute(text('UPDATE ai_chat_request SET updated_at=UTC_TIMESTAMP() - INTERVAL 301 SECOND WHERE id=:id'),
                                       {'id':crashed['id']})
-            self.assertEqual((await service.read(1,crashed['id']))['status'],'interrupted')
+            recovered=await service.read(1,crashed['id'])
+            self.assertEqual(recovered['status'],'interrupted')
+            self.assertEqual(recovered['partial_text'],'崩溃前内容')
             with self.assertRaises(RequestConflict): await service.heartbeat(1,crashed['id'])
+            raced=await service.claim(1,first,'r'*16,{'question':'并发取消'})
+            await service.transition(1,raced['id'],'pending','generating')
+            outcomes=await asyncio.gather(service.append_partial(1,raced['id'],'片段'),
+                service.transition(1,raced['id'],'generating','cancelled'),return_exceptions=True)
+            self.assertFalse(isinstance(outcomes[1],Exception))
+            self.assertTrue(outcomes[0] is None or isinstance(outcomes[0],RequestConflict))
+            raced_state=await service.read(1,raced['id'])
+            self.assertEqual(raced_state['status'],'cancelled')
+            self.assertEqual(raced_state['partial_text'],'片段' if outcomes[0] is None else None)
             observed=[]
             async def slow_completion(request_id):
                 turn=await conversations.begin_turn(1,second,'另一个问题',SimpleNamespace(select=lambda _:None),request_scope={})

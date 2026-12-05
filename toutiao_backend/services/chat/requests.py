@@ -74,6 +74,21 @@ class RequestStore:
             if row.status!='generating': raise RequestConflict('request state changed')
             row.updated_at=await session.scalar(select(func.utc_timestamp()))
 
+    async def append_partial(self,user_id,request_id,text):
+        """Store untrusted in-progress text, never a completed answer or citation."""
+        if not isinstance(text,str) or not text:
+            raise ValueError('nonempty partial text required')
+        async with self.sessions.begin() as session:
+            row=(await session.execute(select(ChatRequestState).where(ChatRequestState.id==request_id,
+                ChatRequestState.user_id==user_id).with_for_update())).scalar_one_or_none()
+            if row is None: raise LookupError('request not found')
+            if row.status!='generating': raise RequestConflict('request state changed')
+            combined=(row.partial_text or '')+text
+            if len(combined)>30000 or len(combined.encode('utf-8'))>60000:
+                raise ValueError('partial text exceeds storage limit')
+            row.partial_text=combined
+            row.updated_at=await session.scalar(select(func.utc_timestamp()))
+
     async def finish_without_answer(self,user_id,request_id,code):
         allowed={'no_evidence','insufficient','out_of_coverage','clarification_required',
                  'permission_denied','service_error','stale_evidence','scope_changed',
@@ -99,4 +114,6 @@ class RequestStore:
                 row.status='interrupted'
             status='completed_unlinked' if row.status=='completed' and not row.answer_version_id else row.status
             return {'id':row.id,'conversation_id':row.conversation_id,'status':status,
-                    'answer_version_id':row.answer_version_id,'result_code':row.result_code}
+                    'answer_version_id':row.answer_version_id,'result_code':row.result_code,
+                    'partial_text':row.partial_text if status in {'cancelled','interrupted','failed'} else None,
+                    'partial_text_unverified':bool(row.partial_text and status in {'cancelled','interrupted','failed'})}

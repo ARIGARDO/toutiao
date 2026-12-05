@@ -24,6 +24,7 @@ def parse(data):
 class StreamingTests(unittest.IsolatedAsyncioTestCase):
     async def test_events_are_provisional_until_result_is_committed(self):
         class Execution:
+            requests=SimpleNamespace(append_partial=AsyncMock())
             async def run(self,user,conversation,key,payload,operation):
                 result=await operation('request-1')
                 return {'duplicate':False,'request_id':'request-1','state':{'status':'completed'},'result':result}
@@ -31,13 +32,15 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
             async def answer(self,auth,conversation,request,*,request_id,on_delta):
                 await on_delta('中文[E1]')
                 return {'status':'complete','answer':'中文[E1]','citations':[{'label':'E1'}]}
-        events=[parse(item) async for item in stream_answer(Execution(),Service(),user_id=1,authorization='token',
+        execution=Execution()
+        events=[parse(item) async for item in stream_answer(execution,Service(),user_id=1,authorization='token',
                     conversation_id='c',key='a'*16,payload={'request':{'question':'x'}})]
         self.assertEqual([e[0] for e in events],['start','status','status','delta','sources','usage','done'])
         self.assertEqual(events[3][1],{'text':'中文[E1]','provisional':True})
         self.assertTrue(events[4][1]['validated'])
         self.assertEqual(events[5][1],{'usage':None,'source':'unknown'})
         self.assertEqual(events[-1][1]['state']['status'],'completed')
+        execution.requests.append_partial.assert_awaited_once_with(1,'request-1','中文[E1]')
 
     async def test_disconnect_cancels_work(self):
         cancelled=asyncio.Event()
@@ -125,6 +128,20 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
                                             conversation_id='c',key='a'*16,payload={})]
         self.assertEqual(events[-1],('error',{'code':'service_error'}))
         self.assertNotIn('secret',str(events))
+
+    async def test_partial_storage_failure_does_not_emit_unsaved_delta(self):
+        class Execution:
+            requests=SimpleNamespace(append_partial=AsyncMock(side_effect=ConnectionError('private')))
+            async def run(self,user,conversation,key,payload,operation):
+                return await operation('request-1')
+        class Service:
+            async def answer(self,*args,on_delta,**kwargs):
+                await on_delta('人工片段')
+        events=[parse(item) async for item in stream_answer(Execution(),Service(),user_id=1,authorization='token',
+                    conversation_id='c',key='a'*16,payload={'request':{'question':'x'}})]
+        self.assertNotIn('delta',[event for event,_ in events])
+        self.assertEqual(events[-1],('error',{'code':'service_error'}))
+        self.assertNotIn('private',str(events))
 
     def test_frame_json_encodes_newlines_and_unicode(self):
         self.assertEqual(parse(frame('delta',{'text':'新闻\n行'}))[1]['text'],'新闻\n行')

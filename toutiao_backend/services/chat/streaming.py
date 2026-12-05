@@ -28,6 +28,7 @@ async def stream_answer(execution, service, *, user_id, authorization, conversat
             async def operation(request_id):
                 await emit('status',{'state':'generating','request_id':request_id})
                 async def delta(text):
+                    await execution.requests.append_partial(user_id,request_id,text)
                     await emit('delta',{'text':text,'provisional':True})
                 if regenerate:
                     return await service.regenerate(authorization,conversation_id,request_id=request_id,on_delta=delta)
