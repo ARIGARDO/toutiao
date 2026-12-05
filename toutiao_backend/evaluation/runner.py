@@ -30,12 +30,21 @@ def evaluate(cases, predictions, *, k_values=(5,20,30), require_verified=True):
             raise ValueError('news_ids must be positive integers')
         if not isinstance(spans,list): raise ValueError('evidence_ids must be a list')
         evidence={x.evidence_id:x.grade for x in case.evidence}
+        depth=prediction.get('retrieval_depth')
+        if depth is not None and (type(depth) is not int or depth<=0):
+            raise ValueError('invalid retrieval depth')
+        def metric(values,labels,k):
+            if depth is None:
+                return {'status':'unknown_retrieval_depth','k':k}
+            if depth is not None and k>depth:
+                return {'status':'unsupported_retrieval_depth','k':k,'retrieval_depth':depth}
+            return ranking_metrics(values,labels,k)
         news={}
         for item in case.evidence:
             key=str(item.news_id); news[key]=max(news.get(key,0),item.grade)
         results.append({'id':case.id,'status':'ok','answerable':case.answerable,
-                        'news':{str(k):ranking_metrics([str(x) for x in docs],news,k) for k in k_values},
-                        'evidence':{str(k):ranking_metrics(spans,evidence,k) for k in k_values}})
+                        'news':{str(k):metric([str(x) for x in docs],news,k) for k in k_values},
+                        'evidence':{str(k):metric(spans,evidence,k) for k in k_values}})
     return results
 
 
