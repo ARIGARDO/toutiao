@@ -19,3 +19,5 @@
 执行器仅允许固定策略、受限 ID 与结果字段，输出独占创建并设为 0600；拒绝未知字段及不符合 ID 格式的内容。离线预测缺少检索深度时所有 K 标记 unknown_retrieval_depth，不计算得分。
 
 执行器从整个冻结题集的证据中确定唯一索引版本，所有成功检索结果（包括无证据题）必须携带且匹配该版本。整个题集都没有证据时必须显式指定 `expected_index_version`，缺失或格式错误时 fail closed；显式版本和题集版本冲突同样拒绝。搜索结果无法提供实际版本时按错误记录，不能视为正常无结果。
+
+`ragas_dependency_status()` 只检查模块是否存在，返回 `not_installed` 或 `available_unverified`，不导入包、不证明兼容。`prepare_ragas_samples(rows)` 是离线转换：每条需唯一 `id` 和状态，成功且可回答的题目需非空 `question`、`response`、`reference_answer`、`retrieved_contexts`，映射为 `user_input`、`response`、`reference`、`retrieved_contexts`；失败、超时、缺失、不可回答保留 ID 和跳过原因，不计作已评分。可注入纯测试 `dataset_factory` 验证数据形状；默认不创建数据集或调用评审。调用方必须保证注入工厂本身无外部副作用。现有预测仅有 ID，不能直接进行语义评估；此映射不检查标注真实性、数据冻结、C65 或费用授权。真实 RAGAS 依赖、具体版本、度量与嵌入适配和实际计费仍未验证；可回答性拒答、多轮逐轮、引用支持/覆盖及人工抽检仍需另行完成。
