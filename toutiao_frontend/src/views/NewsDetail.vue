@@ -35,6 +35,10 @@
         </p>
       </div>
 
+      <van-button type="primary" plain @click="router.push({ name: 'AIChat', query: { news_id: newsId } })">
+        AI 解读这篇新闻
+      </van-button>
+
       <div class="related-news" v-if="newsStore.newsDetail.relatedNews?.length">
         <h3>相关推荐</h3>
         <div class="related-list">

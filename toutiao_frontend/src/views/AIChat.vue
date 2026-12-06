@@ -1,206 +1,214 @@
 <template>
   <div class="ai-chat-container">
     <van-nav-bar title="AI问答" fixed />
-
     <div class="chat-content">
+      <div class="toolbar">
+        <van-button size="small" @click="createManually" :disabled="isLoading">新建会话</van-button>
+        <select v-model="conversationId" @change="loadHistory" :disabled="isLoading" aria-label="选择会话">
+          <option value="">选择会话</option>
+          <option v-for="item in conversations" :key="item.id" :value="item.id">{{ item.title }}</option>
+        </select>
+        <van-button v-if="conversationId" size="small" @click="renameConversation" :disabled="isLoading">重命名</van-button>
+        <van-button v-if="conversationId" size="small" @click="deleteConversation" :disabled="isLoading">删除</van-button>
+      </div>
+      <div class="toolbar">
+        <label><input type="radio" value="all" v-model="scope" :disabled="isLoading"> 全部新闻</label>
+        <label><input type="radio" value="news" v-model="scope" :disabled="isLoading || !newsId"> 当前新闻</label>
+        <span v-if="scope === 'news' && newsId">新闻 #{{ newsId }}</span>
+      </div>
       <div class="messages-container" ref="messagesContainer">
-        <div
-          v-for="(message, index) in messages"
-          :key="index"
-          :class="['message', message.role === 'user' ? 'user-message' : 'ai-message']"
-        >
+        <div v-for="(message, index) in messages" :key="message.id || index"
+             :class="['message', message.role === 'user' ? 'user-message' : 'ai-message']">
           <div class="message-content">
-            <div v-if="message.role === 'assistant' && message.content === ''" class="typing-indicator">
-              <span></span>
-              <span></span>
-              <span></span>
+            <div class="plain-message">{{ message.content }}</div>
+            <small v-if="message.provisional">生成中，内容尚未校验</small>
+            <small v-if="message.notice">{{ message.notice }}</small>
+            <div v-for="citation in message.citations || []" :key="citation.label" class="citation">
+              <button type="button" @click="openCitation(citation)">{{ citation.label }} · {{ citation.title }}</button>
+              <small v-if="citation.snapshot">历史引用快照，来源当前状态未知</small>
             </div>
-            <div v-else v-html="formatMessage(message.content)"></div>
           </div>
         </div>
       </div>
-
       <div class="input-container">
-        <van-field
-          v-model="userInput"
-          rows="1"
-          autosize
-          type="textarea"
-          placeholder="请输入问题..."
-          class="chat-input"
-          @keypress.enter.prevent="sendMessage"
-        />
-        <van-button
-          type="primary"
-          class="send-button"
-          :disabled="isLoading || !userInput.trim()"
-          @click="sendMessage"
-        >
-          发送
-        </van-button>
+        <van-field v-model="userInput" rows="1" autosize type="textarea" placeholder="请输入问题..."
+                   class="chat-input" @keypress.enter.prevent="sendMessage" />
+        <van-button v-if="isLoading" @click="stop">停止</van-button>
+        <van-button v-else type="primary" class="send-button" :disabled="!userInput.trim()" @click="sendMessage">发送</van-button>
+        <van-button v-if="!isLoading && conversationId && messages.some(m => m.role === 'assistant')"
+                    @click="regenerate">重新生成</van-button>
       </div>
     </div>
-
     <tab-bar />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, nextTick, watch } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, onActivated, onDeactivated, nextTick, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { showToast, showConfirmDialog } from 'vant';
 import TabBar from '../components/TabBar.vue';
-import { showToast } from 'vant';
-import * as marked from 'marked';
-import DOMPurify from 'dompurify';
-import { aiChatConfig } from '../config/api';
+import { useUserStore } from '../store/user';
+import { aiRequest, streamChat } from '../services/ai.js';
 
-// 聊天消息
-const messages = ref([
-  { role: 'assistant', content: '你好！我是AI助手，有什么可以帮助你的吗？' }
-]);
-const userInput = ref('');
-const messagesContainer = ref(null);
-const isLoading = ref(false);
+const route = useRoute(), router = useRouter(), user = useUserStore();
+const messages = ref([]), userInput = ref(''), messagesContainer = ref(null);
+const conversations = ref([]), conversationId = ref(''), isLoading = ref(false);
+const newsId = computed(() => {
+  const raw = String(route.query.news_id || '');
+  const value = Number(raw);
+  return /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(value) ? value : null;
+});
+const scope = ref(newsId.value ? 'news' : 'all');
+let controller = null, operationGeneration = 0;
+let historyGeneration = 0, listGeneration = 0;
+const token = () => user.token;
 
-// 从配置文件获取API设置
-const apiEndpoint = ref(aiChatConfig.apiEndpoint);
-const apiKey = ref(aiChatConfig.apiKey);
-const model = ref(aiChatConfig.model);
-
-// 格式化消息内容（支持Markdown）
-const formatMessage = (content) => {
-  if (!content) return '';
-  // 使用marked解析Markdown，并用DOMPurify清理HTML
-  return DOMPurify.sanitize(marked.parse(content));
-};
-
-// 发送消息
-const sendMessage = async () => {
-  if (!userInput.value.trim() || isLoading.value) return;
-
-  // 检查API设置
-  if (!apiKey.value || apiKey.value === 'your-api-key-here') {
-    showToast('API Key未配置，请联系管理员');
-    return;
-  }
-
-  // 添加用户消息
-  const userMessage = userInput.value.trim();
-  messages.value.push({ role: 'user', content: userMessage });
-  userInput.value = '';
-
-  // 添加AI消息占位
-  messages.value.push({ role: 'assistant', content: '' });
-
-  // 滚动到底部
-  await nextTick();
-  scrollToBottom();
-
-  // 发送请求
-  isLoading.value = true;
+async function refreshConversations() {
+  const identity = token(), generation = ++listGeneration;
+  const data = await aiRequest('/conversations', identity);
+  if (generation === listGeneration && identity === token()) conversations.value = data.conversations;
+}
+async function loadHistory() {
+  const id = conversationId.value, identity = token(), generation = ++historyGeneration;
+  if (!id) { messages.value = []; return; }
+  messages.value = [];
   try {
-    await fetchAIResponse(userMessage);
+    const data = await aiRequest(`/conversations/${encodeURIComponent(id)}`, identity);
+    if (generation === historyGeneration && id === conversationId.value && identity === token()) messages.value = data.messages;
+  } catch (error) { if (generation === historyGeneration && identity === token()) showToast(error.message); }
+}
+async function newConversation(signal) {
+  const identity = token();
+  try {
+    const selected = await aiRequest('/models', identity, { signal });
+    if (!selected.models.length) throw new Error('当前没有可用模型');
+    if (identity !== token() || signal?.aborted) return;
+    const created = await aiRequest('/conversations', identity, { method: 'POST',
+      signal, body: JSON.stringify({ title: '新会话', model_id: selected.models[0].id }) });
+    if (identity !== token() || signal?.aborted) return;
+    historyGeneration++;
+    conversationId.value = created.id; messages.value = [];
+    await refreshConversations();
+  } catch (error) { if (error.name !== 'AbortError') showToast(error.message); }
+}
+async function createManually() {
+  if (isLoading.value) return;
+  ++operationGeneration;
+  controller = new AbortController(); isLoading.value = true;
+  try { await newConversation(controller.signal); }
+  finally { controller = null; isLoading.value = false; }
+}
+async function renameConversation() {
+  const title = window.prompt('输入新的会话名称');
+  if (!title || !title.trim()) return;
+  try {
+    await aiRequest(`/conversations/${encodeURIComponent(conversationId.value)}`, token(),
+      { method: 'PATCH', body: JSON.stringify({ title: title.trim() }) });
+    await refreshConversations();
+  } catch (error) { showToast(error.message); }
+}
+async function deleteConversation() {
+  const id = conversationId.value, identity = token();
+  let deletionStarted = false;
+  try {
+    await showConfirmDialog({ title: '删除会话', message: '删除后将无法恢复，确定删除？' });
+    if (id !== conversationId.value || identity !== token() || isLoading.value) return;
+    ++operationGeneration;
+    controller = new AbortController(); isLoading.value = true;
+    try {
+      deletionStarted = true;
+      await aiRequest(`/conversations/${encodeURIComponent(id)}`, identity,
+        { method: 'DELETE', signal: controller.signal });
+      if (id !== conversationId.value || identity !== token()) return;
+      historyGeneration++;
+      conversationId.value = ''; messages.value = [];
+      await refreshConversations();
+    } finally { controller = null; isLoading.value = false; }
   } catch (error) {
-    console.error('Error fetching AI response:', error);
-    // 更新最后一条消息为错误信息
-    messages.value[messages.value.length - 1].content = `发生错误: ${error.message || '请检查网络连接和API设置'}`;
-  } finally {
-    isLoading.value = false;
-    await nextTick();
-    scrollToBottom();
+    if (deletionStarted && id === conversationId.value && identity === token()) {
+      historyGeneration++; conversationId.value = ''; messages.value = [];
+      showToast('删除结果未知，请刷新会话列表');
+    } else if (error !== 'cancel') showToast(error.message || '操作已取消');
   }
+}
+function openCitation(item) {
+  if (Number.isSafeInteger(item.news_id) && item.news_id > 0) router.push(`/news/detail/${item.news_id}`);
+}
+const errorMessages = {
+  rate_limited: '请求过于频繁，请稍后重试',
+  user_busy: '已有请求正在处理，请稍后重试',
+  global_busy: '当前服务繁忙，请稍后重试',
+  service_error: '服务暂时不可用，请稍后重试',
+  timeout: '请求超时，请稍后重试',
+  outcome_unknown: '服务端结果待确认，请刷新会话',
+  request_conflict: '请求标识冲突，请重新发起',
+  not_found: '会话或请求不存在',
 };
-
-// 获取AI响应（使用SSE）
-const fetchAIResponse = async (userMessage) => {
-  const allMessages = messages.value
-    .slice(0, -1) // 排除最后一个空的assistant消息
-    .map(msg => ({ role: msg.role, content: msg.content }));
-
+function stop() { operationGeneration++; controller?.abort(); }
+async function run(question, regenerate = false) {
+  if (isLoading.value) return;
+  const generation = ++operationGeneration;
+  historyGeneration++;
+  controller = new AbortController(); isLoading.value = true;
+  const signal = controller.signal;
+  let current;
+  let shouldReload = false;
   try {
-    const response = await fetch(apiEndpoint.value, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey.value}`,
-        'X-DashScope-SSE': 'enable' // 添加阿里云DashScope所需的SSE头
-      },
-      body: JSON.stringify({
-        model: model.value,
-        messages: allMessages,
-        stream: true
-      })
-    });
-
-    if (!response.ok) {
-      const error = await response.json().catch(() => ({}));
-      throw new Error(error.error?.message || `HTTP error! status: ${response.status}`);
-    }
-
-    // 处理SSE流
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let aiResponse = '';
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split('\n');
-    buffer = lines.pop() || '';
-
-    for (const line of lines) {
-      if (line.startsWith('data: ')) {
-        const data = line.slice(6);
-        if (data === '[DONE]') continue;
-
-        try {
-          const json = JSON.parse(data);
-          // 适配阿里云DashScope的返回格式
-          const content = json.choices?.[0]?.delta?.content ||
-                         json.output?.text ||
-                         json.choices?.[0]?.message?.content || '';
-          if (content) {
-            aiResponse += content;
-            // 更新最后一条消息
-            messages.value[messages.value.length - 1].content = aiResponse;
-            await nextTick();
-            scrollToBottom();
-          }
-        } catch (e) {
-          console.error('Error parsing SSE data:', e);
+    if (!conversationId.value) { await newConversation(signal); if (!conversationId.value) return; }
+    if (signal.aborted || generation !== operationGeneration) return;
+    if (!regenerate && scope.value === 'news' && !newsId.value) { showToast('请选择当前新闻'); return; }
+    const conversation = conversationId.value;
+    if (!regenerate) messages.value.push({ role: 'user', content: question });
+    messages.value.push({ role: 'assistant', content: '', citations: [], provisional: true });
+    current = messages.value[messages.value.length - 1];
+    const key = crypto.randomUUID();
+    await streamChat(conversation, token(), key,
+      { question, news_id: scope.value === 'news' ? newsId.value : null }, (event, data) => {
+        if (event === 'delta') current.content += data.text;
+        if (event === 'error') { current.content = ''; current.notice = errorMessages[data.code] || '请求未完成，请稍后重试'; current.provisional = false; }
+        if (event === 'done') {
+          current.provisional = false;
+          if (data.duplicate) { current.content = ''; current.notice = '请求已存在，请刷新会话查看结果'; return; }
+          const result = data.result || {};
+          if (result.status === 'complete' || result.status === 'partial') {
+            current.content = result.answer; current.citations = result.citations || [];
+            shouldReload = true;
+            if (result.status === 'partial') current.notice = '部分问题缺少证据';
+          } else { current.content = ''; current.notice = `未生成完整回答：${result.status || '未知状态'}`; }
         }
+      }, signal, regenerate);
+    if (shouldReload) await loadHistory();
+  } catch (error) {
+    if (current) {
+      current.provisional = false;
+      if (error.name === 'AbortError') {
+        current.notice = '已停止接收，服务端状态待确认；以下内容未经校验';
+      } else {
+        current.content = '';
+        current.notice = error.message || '请求中断';
       }
     }
-  }
-
-  // 如果没有收到任何内容
-  if (!aiResponse) {
-    messages.value[messages.value.length - 1].content = '抱歉，我无法生成回复。请检查API设置或稍后再试。';
-  }
-  } catch (error) {
-    console.error('Fetch error:', error);
-    throw error;
-  }
-};
-
-// 滚动到底部
-const scrollToBottom = () => {
-  if (messagesContainer.value) {
-    messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight;
-  }
-};
-
-// 监听消息变化，自动滚动
-watch(messages, () => {
-  nextTick(scrollToBottom);
-}, { deep: true });
-
-// 组件挂载时滚动到底部
-onMounted(() => {
-  scrollToBottom();
+  } finally { controller = null; isLoading.value = false; }
+}
+async function sendMessage() {
+  const text = userInput.value.trim();
+  if (!text || isLoading.value) return;
+  userInput.value = '';
+  await run(text);
+}
+async function regenerate() { await run('', true); }
+watch(newsId, value => { if (value) scope.value = 'news'; else if (scope.value === 'news') scope.value = 'all'; });
+watch(() => user.token, () => {
+  historyGeneration++; listGeneration++; stop();
+  conversationId.value = ''; messages.value = []; conversations.value = [];
+  if (token()) refreshConversations().catch(error => showToast(error.message));
 });
+watch(messages, () => nextTick(() => { if (messagesContainer.value) messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight; }), { deep: true });
+onMounted(async () => { try { await refreshConversations(); } catch (error) { showToast(error.message); } });
+onActivated(async () => { if (token()) { try { await refreshConversations(); } catch (error) { showToast(error.message); } } });
+onBeforeUnmount(stop);
+onDeactivated(stop);
 </script>
 
 <style scoped>
@@ -349,4 +357,11 @@ onMounted(() => {
   color: #1989fa;
   text-decoration: none;
 }
+</style>
+
+<style scoped>
+.toolbar { display: flex; align-items: center; gap: 8px; padding: 6px; flex-wrap: wrap; }
+.plain-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.citation { display: flex; flex-direction: column; margin-top: 8px; }
+.citation button { text-align: left; }
 </style>
