@@ -90,9 +90,9 @@ class RagasAdapterTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(PermissionError):
             await evaluate_with_ragas([{'id':'a'}],evaluator=mock,ragas_version='test',judge_model='mock')
         self.assertEqual(called,[])
-        result=await evaluate_with_ragas([{'id':'a'}],evaluator=mock,ragas_version='test',judge_model='mock',authorized=True)
-        self.assertFalse(result['semantic_truth_verified'])
-        self.assertEqual(result['result']['faithfulness'],0.5)
+        with self.assertRaises(PermissionError):
+            await evaluate_with_ragas([{'id':'a'}],evaluator=mock,ragas_version='test',judge_model='mock',authorized=True)
+        self.assertEqual(called,[])
 
 
 class CandidateContractTests(unittest.TestCase):
@@ -133,6 +133,14 @@ class CandidateContractTests(unittest.TestCase):
         with self.assertRaises(ValueError): reviewed_case(self.candidate(),{})
 
 
+def fake_search(*, return_value=None, side_effect=None):
+    from unittest.mock import AsyncMock
+    from evaluation.executor import SearchAdapter
+    value=AsyncMock(spec=SearchAdapter, return_value=return_value, side_effect=side_effect)
+    value.mode='dense'
+    return value
+
+
 class ExecutorTests(unittest.IsolatedAsyncioTestCase):
     async def test_gates_timeouts_freeze_and_retrieval_depth(self):
         import asyncio, hashlib, json, tempfile
@@ -143,11 +151,13 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             root=Path(temp); cases=root/'cases.jsonl'; output=root/'out.jsonl'
             cases.write_text(json.dumps(case())+'\n',encoding='utf8')
             digest=hashlib.sha256(cases.read_bytes()).hexdigest()
-            adapter=AsyncMock(return_value={'status':'ok','news_ids':[1],'evidence_ids':['span1'],'retrieval_depth':5,'index_version':'v1'})
+            adapter=fake_search(return_value={'status':'ok','news_ids':[1],'evidence_ids':['span1'],'retrieval_depth':5,'index_version':'v1','strategy':'dense'})
             args=dict(expected_sha256=digest,adapter=adapter,scheme='dense',c65_confirmed=True,
                       human_review_confirmed=True,cost_authorized=True)
             with self.assertRaises(PermissionError):
                 await execute(cases,output,**{**args,'cost_authorized':False})
+            with self.assertRaises(ValueError):
+                await execute(cases,output,**{**args,'scheme':'bm25'})
             adapter.assert_not_awaited()
             invalid=root/'unverified'; invalid.write_text(json.dumps(case(review_status='candidate'))+'\n')
             with self.assertRaises(ValueError):
@@ -159,29 +169,39 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             result=evaluate([case()],[prediction])[0]
             self.assertEqual(result['news']['5']['recall'],1)
             self.assertEqual(result['news']['20']['status'],'unsupported_retrieval_depth')
+            from evaluation.executor import safe_result
+            degraded=safe_result({'status':'ok','news_ids':[],'evidence_ids':[],'retrieval_depth':5,
+                                  'index_version':'v1','strategy':'hybrid'},'v1','hybrid_rerank')
+            self.assertEqual(degraded,{'status':'error','reason':'strategy_mismatch'})
+            temporal=root/'temporal'; temporal.write_text(json.dumps(case(time_condition='2024'))+'\n')
+            time_adapter=fake_search(return_value={'status':'ok'})
+            await execute(temporal,root/'temporal-output',**{**args,'adapter':time_adapter,
+                'expected_sha256':hashlib.sha256(temporal.read_bytes()).hexdigest()})
+            self.assertEqual(json.loads((root/'temporal-output').read_text())['reason'],'time_constraint_unverified')
+            time_adapter.assert_not_awaited()
             with self.assertRaises(FileExistsError): await execute(cases,output,**args)
             async def slow(_): await asyncio.sleep(1)
-            await execute(cases,root/'timeout',**{**args,'adapter':slow,'timeout_seconds':0.001})
+            await execute(cases,root/'timeout',**{**args,'adapter':fake_search(side_effect=slow),'timeout_seconds':0.001})
             self.assertEqual(json.loads((root/'timeout').read_text())['status'],'timeout')
             async def broken(_): raise RuntimeError('secret')
-            await execute(cases,root/'failure',**{**args,'adapter':broken})
+            await execute(cases,root/'failure',**{**args,'adapter':fake_search(side_effect=broken)})
             failure=json.loads((root/'failure').read_text())
             self.assertEqual(failure['status'],'error')
             self.assertNotIn('secret',str(failure))
             async def leak(_): return {'status':'ok','news_ids':[1],'evidence_ids':['span1'],
                                        'retrieval_depth':5,'index_version':'v1','answer':'private secret'}
-            await execute(cases,root/'leak',**{**args,'adapter':leak})
+            await execute(cases,root/'leak',**{**args,'adapter':fake_search(side_effect=leak)})
             leaked=(root/'leak').read_text()
             self.assertEqual(json.loads(leaked)['status'],'error')
             self.assertNotIn('private secret',leaked)
             async def secret_id(_): return {'status':'ok','news_ids':[1],
                                             'evidence_ids':['sk-secret-private'], 'retrieval_depth':5,'index_version':'v1'}
-            await execute(cases,root/'secret-id',**{**args,'adapter':secret_id})
+            await execute(cases,root/'secret-id',**{**args,'adapter':fake_search(side_effect=secret_id)})
             self.assertNotIn('sk-secret-private',(root/'secret-id').read_text())
             async def change(_):
                 cases.write_text('{}',encoding='utf8')
                 return {'status':'ok'}
-            with self.assertRaises(ValueError): await execute(cases,root/'changed',**{**args,'adapter':change})
+            with self.assertRaises(ValueError): await execute(cases,root/'changed',**{**args,'adapter':fake_search(side_effect=change)})
             self.assertEqual(json.loads((root/'changed').read_text())['status'],'dataset_changed')
 
     async def test_search_adapter_uses_s03_and_rejects_wrong_index(self):
@@ -200,15 +220,35 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
         coordinator.search.return_value['index_version']='other'
         self.assertEqual((await adapter(EvaluationCase.model_validate(case())))['status'],'error')
 
-    async def test_answer_adapter_reuses_s04_without_claiming_retrieval_results(self):
+    async def test_answer_adapter_reuses_s04_and_admission(self):
+        import tempfile
+        from pathlib import Path
         from types import SimpleNamespace
-        from unittest.mock import AsyncMock
+        from unittest.mock import AsyncMock, patch
         from evaluation.dataset import EvaluationCase
         from evaluation.executor import AnswerAdapter
-        service=SimpleNamespace(answer=AsyncMock(return_value={'status':'complete','answer_version_id':'v'}))
-        adapter=AnswerAdapter(service,authorization='synthetic',conversation_for=AsyncMock(return_value='session'))
-        with self.assertRaises(PermissionError): await adapter(EvaluationCase.model_validate(case()))
-        service.answer.assert_not_awaited()
+        from evaluation.budget_guard import CallBudget
+        from services.rag.search import SearchCoordinator
+        from services.chat.execution import ChatExecution
+        from tests.test_llm_conf import settings
+        calls=SimpleNamespace(claim=AsyncMock(return_value={'id':'request'}),transition=AsyncMock(),
+                              read=AsyncMock(return_value={'status':'completed','answer_version_id':'a'*32}))
+        limiter=SimpleNamespace(lease_ms=300000,acquire=AsyncMock(return_value='lease'),
+                                renew=AsyncMock(),release=AsyncMock())
+        fake=SimpleNamespace(answer=AsyncMock(return_value={'status':'complete'}))
+        with tempfile.TemporaryDirectory() as temp:
+            budget=CallBudget(Path(temp)/'journal',max_calls=2,max_cost='1',input_price='1',output_price='1',
+                              input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                with patch('services.answer.AnswerService',return_value=fake):
+                    adapter=AnswerAdapter(None,SearchCoordinator(None),settings(),budget,ChatExecution(calls,limiter),
+                        user_id=1,authorization='synthetic',conversation_for=AsyncMock(return_value='session'))
+                    result=await adapter(EvaluationCase.model_validate(case()))
+                self.assertEqual(result['kind'],'answer')
+                self.assertEqual(fake.answer.await_args.kwargs['request_id'],'request')
+                self.assertEqual(limiter.acquire.await_count,1)
+                self.assertNotIn('news_ids',result)
+            finally: budget.close()
 
     async def test_global_index_applies_to_no_evidence_cases(self):
         import hashlib, json, tempfile
@@ -220,22 +260,22 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             without=case(id='b',event_group='e2',answerable=False,evidence=[],reference_answer=None)
             source.write_text('\n'.join(json.dumps(x) for x in (case(),without))+'\n')
             digest=hashlib.sha256(source.read_bytes()).hexdigest()
-            adapter=AsyncMock(side_effect=[{'status':'ok','news_ids':[],'evidence_ids':[],
-                                            'retrieval_depth':5,'index_version':'v1'},
+            adapter=fake_search(side_effect=[{'status':'ok','news_ids':[],'evidence_ids':[],
+                                            'retrieval_depth':5,'index_version':'v1','strategy':'dense'},
                                            {'status':'ok','news_ids':[],'evidence_ids':[],
                                             'retrieval_depth':5,'index_version':'wrong'}])
             args=dict(expected_sha256=digest,adapter=adapter,scheme='dense',c65_confirmed=True,
                       human_review_confirmed=True,cost_authorized=True)
             await execute(source,root/'out',**args)
             self.assertEqual([json.loads(x)['status'] for x in (root/'out').read_text().splitlines()],['ok','error'])
-            adapter=AsyncMock(return_value={'status':'ok','news_ids':[],'evidence_ids':[], 'retrieval_depth':5})
+            adapter=fake_search(return_value={'status':'ok','news_ids':[],'evidence_ids':[], 'retrieval_depth':5})
             await execute(source,root/'missing',**{**args,'adapter':adapter})
             self.assertTrue(all(json.loads(x)['status']=='error' for x in (root/'missing').read_text().splitlines()))
             source.write_text(json.dumps(without)+'\n')
             args.update(expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
             with self.assertRaises(ValueError): await execute(source,root/'no-version',**args)
-            adapter=AsyncMock(return_value={'status':'ok','news_ids':[],'evidence_ids':[],
-                                            'retrieval_depth':5,'index_version':'v1'})
+            adapter=fake_search(return_value={'status':'ok','news_ids':[],'evidence_ids':[],
+                                            'retrieval_depth':5,'index_version':'v1','strategy':'dense'})
             await execute(source,root/'explicit',**{**args,'adapter':adapter,'expected_index_version':'v1'})
             self.assertEqual(json.loads((root/'explicit').read_text())['status'],'ok')
             malicious=case(); malicious['evidence'][0]['index_version']='private secret'
@@ -245,3 +285,113 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError): await execute(source,root/'unsafe',**args)
             adapter.assert_not_awaited()
             self.assertFalse((root/'unsafe').exists())
+
+
+class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_calls_reserved_before_factory_and_no_retries(self):
+        import tempfile
+        from pathlib import Path
+        from contextlib import asynccontextmanager
+        from langchain_core.messages import AIMessage
+        from types import SimpleNamespace
+        from tests.test_llm_conf import settings
+        from evaluation.budget_guard import CallBudget,guarded_manager
+        count=[]
+        @asynccontextmanager
+        async def factory(spec,policy):
+            count.append(policy.retries)
+            yield SimpleNamespace(ainvoke=lambda prompt: reply())
+        async def reply(): return AIMessage(content='人工回复')
+        with tempfile.TemporaryDirectory() as temp:
+            budget=CallBudget(Path(temp)/'journal',max_calls=1,max_cost='1',input_price='1',output_price='1',
+                              input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                manager=guarded_manager(settings(),budget,factory=factory)
+                self.assertEqual((await manager.generate([{'role':'user','content':'测试'}])).text,'人工回复')
+                self.assertEqual(count,[0])
+                with self.assertRaises(Exception): await manager.generate([{'role':'user','content':'测试'}])
+                self.assertEqual(count,[0])
+                self.assertEqual(budget.calls,1)
+                self.assertTrue(budget.stopped)  # no observed provider usage
+                self.assertEqual((Path(temp)/'journal').stat().st_mode & 0o777,0o600)
+            finally: budget.close()
+    async def test_unknown_price_and_insufficient_budget_stop(self):
+        import tempfile
+        from pathlib import Path
+        from evaluation.budget_guard import CallBudget,BudgetExceeded
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaises(ValueError):
+                CallBudget(Path(temp)/'x',max_calls=1,max_cost='1',input_price=None,output_price='1',input_reserve=8192,output_reserve=2048,model_id='test')
+            budget=CallBudget(Path(temp)/'y',max_calls=1,max_cost='0',input_price='1',output_price='1',input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                with self.assertRaises(BudgetExceeded): await budget.reserve()
+                self.assertEqual(budget.calls,0)
+            finally: budget.close()
+
+    async def test_judge_uses_same_shared_budget(self):
+        import tempfile
+        from pathlib import Path
+        from contextlib import asynccontextmanager
+        from langchain_core.messages import AIMessage
+        from evaluation.judge import MeteredJudge,JudgeDecision
+        from evaluation.budget_guard import CallBudget,guarded_manager
+        from tests.test_llm_conf import settings
+        observed=[]
+        class FakeModel:
+            def with_structured_output(self,*args,**kwargs): return self
+            async def ainvoke(self,prompt):
+                observed.append(prompt)
+                return {'parsed':JudgeDecision(supported=True,reason='人工证据'),
+                        'raw':AIMessage(content='x',usage_metadata={'input_tokens':10,'output_tokens':5,'total_tokens':15})}
+        @asynccontextmanager
+        async def factory(spec,policy): yield FakeModel()
+        with tempfile.TemporaryDirectory() as temp:
+            budget=CallBudget(Path(temp)/'journal',max_calls=1,max_cost='1',input_price='1',output_price='1',
+                              input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                judge=MeteredJudge(guarded_manager(settings(),budget,factory=factory))
+                args={'question':'人工问题','response':'人工回答','contexts':['人工证据'],
+                      'c65_confirmed':True,'human_review_confirmed':True,'cost_authorized':True}
+                with self.assertRaises(PermissionError): await judge.score(**{**args,'cost_authorized':False})
+                self.assertEqual(budget.calls,0)
+                decision=await judge.score(**args)
+                self.assertTrue(decision.supported)
+                self.assertEqual(budget.calls,1)
+                with self.assertRaises(Exception):
+                    await judge.score(**args)
+                self.assertEqual(len(observed),1)
+            finally: budget.close()
+
+    async def test_priced_model_and_estimated_input_enforced_before_call(self):
+        import tempfile
+        from pathlib import Path
+        from contextlib import asynccontextmanager
+        from pydantic import BaseModel, Field
+        from evaluation.budget_guard import CallBudget,guarded_manager,BudgetExceeded
+        from tests.test_llm_conf import settings
+        count=[]
+        @asynccontextmanager
+        async def factory(spec,policy):
+            count.append(spec.id)
+            yield None
+        config=settings()
+        pro=config.models[0].model_copy(update={'id':'pro'})
+        config=config.model_copy(update={'models':config.models+(pro,)})
+        class LargeSchema(BaseModel):
+            value: str=Field(description='中'*3000)
+        with tempfile.TemporaryDirectory() as temp:
+            budget=CallBudget(Path(temp)/'journal',max_calls=5,max_cost='1',input_price='1',output_price='1',
+                              input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                manager=guarded_manager(config,budget,factory=factory)
+                with self.assertRaises(BudgetExceeded):
+                    await manager.generate([{'role':'user','content':'hello'}],model_id='pro')
+                with self.assertRaises(BudgetExceeded):
+                    await manager.generate([{'role':'user','content':'中'*3000}])
+                with self.assertRaises(BudgetExceeded):
+                    await manager.generate([{'role':'user','content':'中'*1000}]*3)
+                with self.assertRaises(BudgetExceeded):
+                    await manager.structured([{'role':'user','content':'测试'}],LargeSchema)
+                self.assertEqual(count,[])
+                self.assertEqual(budget.calls,0)
+            finally: budget.close()

@@ -34,6 +34,9 @@ class SearchAdapter:
         self.coordinator=coordinator; self.now=now; self.mode=mode
 
     async def __call__(self, case):
+        if case.time_condition:
+            # No structured conversion from annotation to S03 hard filters exists yet.
+            return {'status':'error','reason':'time_constraint_unverified'}
         result=await self.coordinator.search(case.question,now=self.now,mode=self.mode,top_k=5,rewrite=False)
         status=result.get('status')
         if status not in {'ok','no_evidence'}:
@@ -56,24 +59,54 @@ class SearchAdapter:
 
 
 class AnswerAdapter:
-    """Disabled until request admission and durable state are integrated."""
-    def __init__(self, service, *, authorization, conversation_for):
-        if not isinstance(authorization,str) or not authorization.strip() or not callable(conversation_for):
-            raise ValueError('authorization and conversation factory required')
-        self.service=service; self.authorization=authorization; self.conversation_for=conversation_for
+    """One metered manager shared by S04 memory, generation and S03 query analysis."""
+    def __init__(self, sessions, search, settings, budget, execution, *, user_id, authorization, conversation_for):
+        from services.answer import AnswerService
+        from services.chat.execution import ChatExecution
+        from services.rag.search import SearchCoordinator
+        from .budget_guard import guarded_manager
+        if (type(user_id) is not int or user_id<=0 or not isinstance(authorization,str) or not authorization.strip()
+                or not callable(conversation_for) or not isinstance(execution,ChatExecution)
+                or not isinstance(search,SearchCoordinator)):
+            raise ValueError('authenticated user, coordinator and admission required')
+        manager=guarded_manager(settings,budget)
+        isolated_search=SearchCoordinator(search.retrieval,manager=manager)
+        self.service=AnswerService(sessions,manager,isolated_search,answer_manager=manager)
+        self.authorization=authorization; self.conversation_for=conversation_for
+        self.execution=execution; self.user_id=user_id
 
     async def __call__(self, case):
-        raise PermissionError('answer evaluation is disabled until admission is integrated')
+        if case.time_condition:
+            return {'status':'error','reason':'time_constraint_unverified'}
+        conversation=await self.conversation_for(case)
+        payload={'request':{'question':case.question},'dataset_version':case.dataset_version}
+        key='evaluation-'+hashlib.sha256((case.dataset_version+'\0'+case.id).encode()).hexdigest()
+        async def operation(request_id):
+            return await self.service.answer(self.authorization,conversation,payload['request'],request_id=request_id)
+        result=await self.execution.run(self.user_id,conversation,key,payload,operation)
+        if result.get('duplicate'): return {'status':'error','reason':'duplicate_request'}
+        output=result['result']; state=result['state']
+        if output.get('status')=='service_error': return {'status':'error','reason':'answer_service_error'}
+        return {'status':'ok','kind':'answer','answer_status':output.get('status'),
+                'answer_version_id':state.get('answer_version_id')}
 
 
-def safe_result(result, expected_index_version):
+def safe_result(result, expected_index_version, scheme):
     """Accept only bounded retrieval identifiers and fixed operational enums."""
     if not isinstance(result,dict): raise ValueError('invalid adapter result')
     status=result.get('status')
     if status=='error':
         if set(result)!={'status','reason'} or result['reason'] not in {
-            'search_unavailable','index_version_unavailable_or_mismatch','adapter_failed'}:
+            'search_unavailable','index_version_unavailable_or_mismatch','adapter_failed','duplicate_request','answer_service_error','time_constraint_unverified','strategy_mismatch'}:
             raise ValueError('invalid error result')
+        return dict(result)
+    if result.get('kind')=='answer':
+        if (set(result)!={'status','kind','answer_status','answer_version_id'} or status!='ok' or
+                result['answer_status'] not in {'complete','partial','insufficient','out_of_coverage',
+                    'clarification_required','service_error','stale_evidence','scope_changed','insufficient_budget','non_news'} or
+                (result['answer_version_id'] is not None and (not isinstance(result['answer_version_id'],str) or
+                  not re.fullmatch(r'[0-9a-f]{32}',result['answer_version_id'])))):
+            raise ValueError('invalid answer result')
         return dict(result)
     allowed={'status','news_ids','evidence_ids','retrieval_depth','index_version','strategy'}
     if status!='ok' or set(result)-allowed or not {'news_ids','evidence_ids','retrieval_depth','index_version'}<=result.keys():
@@ -88,8 +121,8 @@ def safe_result(result, expected_index_version):
     version=result.get('index_version')
     if version != expected_index_version:
         raise ValueError('invalid index version')
-    if result.get('strategy') not in {None,'dense','bm25','hybrid','hybrid_rerank'}:
-        raise ValueError('invalid strategy')
+    if result.get('strategy')!=scheme:
+        return {'status':'error','reason':'strategy_mismatch'}
     return dict(result)
 
 
@@ -98,8 +131,12 @@ async def execute(cases_path, output_path, *, expected_sha256, adapter, scheme,
                   expected_index_version=None):
     if not all(x is True for x in (c65_confirmed,human_review_confirmed,cost_authorized)):
         raise PermissionError('C65, human review and cost authorization must be explicitly confirmed')
-    if not callable(adapter) or scheme not in {'dense','bm25','hybrid','hybrid_rerank'}:
+    if not callable(adapter) or scheme not in {'dense','bm25','hybrid','hybrid_rerank','answer'}:
         raise ValueError('scheme and adapter required')
+    if (scheme=='answer') != isinstance(adapter,AnswerAdapter):
+        raise ValueError('answer scheme requires controlled adapter')
+    if scheme!='answer' and (not isinstance(adapter,SearchAdapter) or adapter.mode!=scheme):
+        raise ValueError('retrieval scheme must match SearchAdapter mode')
     if type(timeout_seconds) not in (int,float) or not math.isfinite(timeout_seconds) or not 0<timeout_seconds<=1800:
         raise ValueError('invalid timeout')
     source=read_frozen(cases_path,expected_sha256)
@@ -131,8 +168,9 @@ async def execute(cases_path, output_path, *, expected_sha256, adapter, scheme,
                 raise
             started=perf_counter()
             try:
-                result=await asyncio.wait_for(adapter(case),timeout=timeout_seconds)
-                result=safe_result(result,frozen_version)
+                result=({'status':'error','reason':'time_constraint_unverified'} if case.time_condition
+                        else await asyncio.wait_for(adapter(case),timeout=timeout_seconds))
+                result=safe_result(result,frozen_version,scheme)
                 row={**result,'id':case.id,'scheme':scheme,'status':result['status']}
             except TimeoutError:
                 row={'id':case.id,'scheme':scheme,'status':'timeout'}
