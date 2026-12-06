@@ -2,7 +2,8 @@ import os,sys,subprocess,uuid,time,socket,re
 from pathlib import Path
 from dotenv import dotenv_values
 import pymysql
-root=Path(__file__).resolve().parents[2]; data=dotenv_values(root/'.env'); pw=data['MYSQL_ROOT_PASSWORD']; name='s05_browser_'+uuid.uuid4().hex[:12]
+root=Path(__file__).resolve().parents[2]; (root/'docs/s05').mkdir(parents=True,exist_ok=True)
+data=dotenv_values(root/'.env'); pw=data['MYSQL_ROOT_PASSWORD']; name='s05_browser_'+uuid.uuid4().hex[:12]
 conn=pymysql.connect(host='127.0.0.1',port=3306,user='root',password=pw,autocommit=True)
 source=data.get('DB_NAME') or 'news_app'
 if not re.fullmatch(r'[A-Za-z0-9_]+',source): raise ValueError('invalid source schema')
