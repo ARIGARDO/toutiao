@@ -29,6 +29,23 @@ class OutcomeUnknown(RuntimeError):
         super().__init__('commit outcome requires authoritative request lookup')
 
 
+_CAPABILITY_KEY=object()
+
+
+class ActiveAdmission:
+    """A live operation lease, invalidated when its owned task exits."""
+    def __init__(self,key,limiter,admission):
+        if key is not _CAPABILITY_KEY: raise PermissionError('owned admission required')
+        self._limiter=limiter; self._admission=admission; self._active=True
+
+    async def verify(self):
+        from .limits import ChatLimiter,Admission
+        if not self._active or not isinstance(self._limiter,ChatLimiter) or not isinstance(self._admission,Admission):
+            raise PermissionError('live Redis admission required')
+        await self._limiter.renew(self._admission)
+        if not self._active: raise PermissionError('admission expired')
+
+
 class ChatExecution:
     def __init__(self,requests,limiter,*,deadline=180,heartbeat_interval=30):
         if (type(deadline) is not int or not 1<=deadline<=180 or
@@ -38,13 +55,14 @@ class ChatExecution:
         self.requests=requests; self.limiter=limiter
         self.deadline=deadline; self.heartbeat_interval=heartbeat_interval
 
-    async def run(self,user_id,conversation_id,key,payload,operation,*,with_admission=False):
+    async def run(self,user_id,conversation_id,key,payload,operation,*,with_admission=False,with_capability=False):
         if type(with_admission) is not bool: raise ValueError('invalid admission callback mode')
+        if type(with_capability) is not bool or (with_capability and not with_admission): raise ValueError('invalid capability mode')
         deadline_at=asyncio.get_running_loop().time()+self.deadline
-        return await asyncio.wait_for(self._run(user_id,conversation_id,key,payload,operation,deadline_at,with_admission),
+        return await asyncio.wait_for(self._run(user_id,conversation_id,key,payload,operation,deadline_at,with_admission,with_capability),
                                       timeout=self.deadline)
 
-    async def _run(self,user_id,conversation_id,key,payload,operation,deadline_at,with_admission):
+    async def _run(self,user_id,conversation_id,key,payload,operation,deadline_at,with_admission,with_capability):
         request=await self.requests.claim(user_id,conversation_id,key,payload)
         if request.get('duplicate'):
             return {'duplicate':True,**request}
@@ -74,7 +92,11 @@ class ChatExecution:
             if heartbeat.done(): await heartbeat
             async def guarded_operation():
                 with guard_scope(guard):
-                    return await operation(request_id,admission) if with_admission else await operation(request_id)
+                    capability=ActiveAdmission(_CAPABILITY_KEY,self.limiter,admission) if with_capability else None
+                    try:
+                        return await operation(request_id,capability if with_capability else admission) if with_admission else await operation(request_id)
+                    finally:
+                        if capability is not None: capability._active=False
             work=asyncio.create_task(guarded_operation())
             done,_=await asyncio.wait({work,heartbeat},
                                       return_when=asyncio.FIRST_COMPLETED)

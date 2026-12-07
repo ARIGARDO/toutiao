@@ -188,3 +188,18 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['state']['status'],'completed')
         self.assertGreaterEqual(limiter.renew.await_count,2)
         self.assertEqual(requests.heartbeat.await_count,1)
+
+    async def test_capability_expires_when_operation_finishes(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from services.chat.execution import ChatExecution
+        captured=[]
+        requests=SimpleNamespace(claim=AsyncMock(return_value={'id':'req'}),transition=AsyncMock(),
+                                 read=AsyncMock(return_value={'status':'completed','answer_version_id':'a'*32}))
+        limiter=SimpleNamespace(lease_ms=300000,acquire=AsyncMock(return_value='lease'),
+                                renew=AsyncMock(),release=AsyncMock())
+        async def operation(request_id,capability):
+            captured.append(capability)
+            return {'status':'complete'}
+        await ChatExecution(requests,limiter).run(1,'c','key',{},operation,with_admission=True,with_capability=True)
+        with self.assertRaises(PermissionError): await captured[0].verify()

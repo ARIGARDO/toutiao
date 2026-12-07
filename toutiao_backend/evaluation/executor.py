@@ -65,7 +65,7 @@ class SearchAdapter:
 class AnswerAdapter:
     """One metered manager shared by S04 memory, generation and S03 query analysis."""
     def __init__(self, sessions, search, settings, budget, execution, *, user_id, authorization, conversation_for,
-                 judge_enabled=False, judge_timeout=30, judge_settings=None, judge_budget=None):
+                 judge_enabled=False, judge_timeout=30, judge_settings=None, judge_budget=None, judge_kind='basic'):
         from services.answer import AnswerService
         from services.chat.execution import ChatExecution
         from services.rag.search import SearchCoordinator
@@ -82,6 +82,8 @@ class AnswerAdapter:
         self.index_store=search.retrieval.branches.store
         if type(judge_enabled) is not bool or type(judge_timeout) is not int or not 1<=judge_timeout<=120:
             raise ValueError('invalid judge configuration')
+        if judge_kind not in {'basic','ragas_faithfulness'}: raise ValueError('invalid judge kind')
+        self.judge_kind=judge_kind
         if (judge_settings is None)!=(judge_budget is None):
             raise ValueError('judge settings and budget must be provided together')
         if judge_budget is not None and (not judge_enabled or judge_budget is budget):
@@ -121,8 +123,8 @@ class AnswerAdapter:
         conversation=await self.conversation_for(case)
         payload={'request':{'question':case.question},'dataset_version':case.dataset_version}
         key='evaluation-'+hashlib.sha256((case.dataset_version+'\0'+case.id).encode()).hexdigest()
-        judge={'status':'not_requested','supported':None}; index_changed=False
-        async def operation(request_id,admission):
+        judge={'status':'not_requested','supported':None,'score':None}; index_changed=False
+        async def operation(request_id,lease):
             nonlocal index_changed
             output=await self.service.answer(self.authorization,conversation,payload['request'],request_id=request_id)
             if self.judge_enabled and output.get('status') in {'complete','partial'}:
@@ -134,15 +136,22 @@ class AnswerAdapter:
                         index_changed=True
                         return output
                     answer,contexts=await self._snapshot(conversation,output.get('answer_version_id'))
-                    decision=await asyncio.wait_for(MeteredJudge(self.judge_manager).score(question=case.question,
-                        response=html.unescape(answer),contexts=contexts,c65_confirmed=True,
-                        human_review_confirmed=True,cost_authorized=True,limiter=self.execution.limiter,
-                        admission=admission,model_id=self.judge_manager.budget.model_id),timeout=self.judge_timeout)
+                    if self.judge_kind=='ragas_faithfulness':
+                        from .ragas_faithfulness import _faithfulness_admitted
+                        value=await asyncio.wait_for(_faithfulness_admitted(manager=self.judge_manager,capability=lease,
+                            question=case.question,response=html.unescape(answer),contexts=contexts,
+                            model_id=self.judge_manager.budget.model_id),timeout=self.judge_timeout)
+                    else:
+                        decision=await asyncio.wait_for(MeteredJudge(self.judge_manager).score(question=case.question,
+                            response=html.unescape(answer),contexts=contexts,c65_confirmed=True,
+                            human_review_confirmed=True,cost_authorized=True,limiter=self.execution.limiter,
+                            admission=lease,model_id=self.judge_manager.budget.model_id),timeout=self.judge_timeout)
                     try: await check_index()
                     except Exception:
                         index_changed=True
                         return output
-                    judge.update(status='ok',supported=decision.supported)
+                    if self.judge_kind=='ragas_faithfulness': judge.update(status='ok',score=value)
+                    else: judge.update(status='ok',supported=decision.supported)
                 except TimeoutError:
                     judge['status']='timeout'
                 except Exception:
@@ -150,7 +159,8 @@ class AnswerAdapter:
             elif self.judge_enabled:
                 judge['status']='no_answer'
             return output
-        result=await self.execution.run(self.user_id,conversation,key,payload,operation,with_admission=True)
+        result=await self.execution.run(self.user_id,conversation,key,payload,operation,with_admission=True,
+                                        with_capability=self.judge_kind=='ragas_faithfulness')
         if result.get('duplicate'): return {'status':'error','reason':'duplicate_request'}
         if index_changed: return {'status':'error','reason':'index_version_unavailable_or_mismatch'}
         output=result['result']; state=result['state']
@@ -161,7 +171,7 @@ class AnswerAdapter:
         if output.get('status')=='service_error': return {'status':'error','reason':'answer_service_error'}
         row={'status':'ok','kind':'answer','answer_status':output.get('status'),
              'answer_version_id':state.get('answer_version_id'),'judge_status':judge['status'],
-             'judge_supported':judge['supported']}
+             'judge_supported':judge['supported'],'judge_score':judge['score']}
         return row
 
 
@@ -175,13 +185,16 @@ def safe_result(result, expected_index_version, scheme):
             raise ValueError('invalid error result')
         return dict(result)
     if result.get('kind')=='answer':
-        if (set(result)!={'status','kind','answer_status','answer_version_id','judge_status','judge_supported'} or status!='ok' or
+        if (set(result)!={'status','kind','answer_status','answer_version_id','judge_status','judge_supported','judge_score'} or status!='ok' or
                 result['answer_status'] not in {'complete','partial','insufficient','out_of_coverage',
                     'clarification_required','service_error','stale_evidence','scope_changed','insufficient_budget','non_news'} or
                 (result['answer_version_id'] is not None and (not isinstance(result['answer_version_id'],str) or
                   not re.fullmatch(r'[0-9a-f]{32}',result['answer_version_id']))) or
                 result['judge_status'] not in {'not_requested','ok','timeout','error','no_answer','blocked_admission'} or
-                (type(result['judge_supported']) is not bool if result['judge_status']=='ok' else result['judge_supported'] is not None)):
+                (result['judge_status']=='ok' and not ((type(result['judge_supported']) is bool and result['judge_score'] is None)
+                   or (result['judge_supported'] is None and type(result['judge_score']) in (float,int) and
+                       math.isfinite(result['judge_score']) and 0<=result['judge_score']<=1))) or
+                (result['judge_status']!='ok' and (result['judge_supported'] is not None or result['judge_score'] is not None))):
             raise ValueError('invalid answer result')
         return dict(result)
     allowed={'status','news_ids','evidence_ids','retrieval_depth','index_version','strategy'}
