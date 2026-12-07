@@ -27,7 +27,7 @@ def parse_args():
     parser.add_argument('--database', required=True)
     parser.add_argument('--redis-namespace', default='s05eval:judge')
     parser.add_argument('--judge-model', default='agnes-flash')
-    parser.add_argument('--judge-kind', default='ragas_faithfulness', choices=['ragas_faithfulness', 'basic'])
+    parser.add_argument('--judge-kind', default='ragas_faithfulness', choices=['ragas_faithfulness', 'basic', 'multi_metric'])
     parser.add_argument('--judge-max-calls', type=int, default=12)
     parser.add_argument('--judge-max-cost', default='0.04')
     parser.add_argument('--judge-input-price', default='0.05')
@@ -111,7 +111,7 @@ async def main():
                 raise LookupError('answer snapshot unavailable')
             citations = (await session.execute(select(CitationSnapshot).where(
                 CitationSnapshot.answer_version_id == version_id).order_by(CitationSnapshot.label))).scalars().all()
-            return version.content, [item.text for item in citations], version.message_id
+            return version.content, [{'label': item.label, 'text': item.text} for item in citations], version.message_id
 
     try:
         for case_id, case in cases.items():
@@ -132,7 +132,8 @@ async def main():
             else:
                 version_id = row['answer_version_id']
                 try:
-                    answer, contexts, message_id = await snapshot(version_id)
+                    answer, citation_rows, message_id = await snapshot(version_id)
+                    contexts = [item['text'] for item in citation_rows]
                     if not contexts:
                         record.update(status='skipped', reason='no_citation_context')
                     else:
@@ -154,6 +155,16 @@ async def main():
                                     response=html.unescape(answer), contexts=contexts,
                                     model_id=args.judge_model), timeout=args.judge_timeout)
                                 score.update(status='ok', value=value)
+                            elif args.judge_kind == 'multi_metric':
+                                from evaluation.judge_metrics import MeteredMultiMetricJudge
+                                scores = await asyncio.wait_for(MeteredMultiMetricJudge(manager).score(
+                                    question=case.question, response=html.unescape(answer),
+                                    reference_answer=case.reference_answer or '', contexts=contexts,
+                                    citations=[item['label'] for item in citation_rows],
+                                    c65_confirmed=True, human_review_confirmed=True, cost_authorized=True,
+                                    limiter=limiter, admission=capability, model_id=args.judge_model),
+                                    timeout=args.judge_timeout)
+                                score.update(status='ok', metrics=scores.model_dump())
                             else:
                                 from evaluation.judge import MeteredJudge
                                 decision = await asyncio.wait_for(MeteredJudge(manager).score(
@@ -177,7 +188,7 @@ async def main():
                         else:
                             record.update(status='ok' if score['status'] == 'ok' else 'error',
                                           judge_status=score['status'], judge_score=score['value'],
-                                          judge_supported=score['supported'])
+                                          judge_supported=score['supported'], judge_metrics=score.get('metrics'))
                 except TimeoutError:
                     record.update(status='error', reason='judge_timeout')
                 except Exception as error:
