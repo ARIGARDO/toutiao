@@ -148,6 +148,27 @@ class AgentService:
                 'route_reason': decision.reason, 'usage': result.get('usage'),
                 'usage_source': result.get('usage_source', 'unknown'), **saved}
 
+    async def _answer_stats(self, principal, conversation_id, request, decision, *, request_id, now):
+        turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
+                                           self.manager.settings, request_scope=request.model_dump())
+        args = parse_stats_args(request.question, category_id=request.category_id)
+        ctx = ToolContext(user_id=principal.id, news_id=request.news_id, category_id=request.category_id)
+        result = await self.registry.execute('news_stats', args.model_dump(), ctx, now=now)
+        if result.status != 'ok':
+            answer = '统计服务暂不可用，请稍后重试。' if result.status == 'error' else '当前范围不支持该统计请求。'
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
+                                                   request_id=request_id)
+            return {'status': 'insufficient', 'answer': answer, 'citations': [],
+                    'route': 'stats', 'route_reason': decision.reason, 'tool_status': result.status,
+                    **saved}
+        data = result.data.get('result')
+        answer = '统计结果：%s。口径：%s。查询时间：%s。%s' % (
+            data, result.data.get('criteria'), result.data.get('queried_at'), result.data.get('note'))
+        saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
+                                               request_id=request_id)
+        return {'status': 'complete', 'answer': answer, 'citations': [], 'route': 'stats',
+                'route_reason': decision.reason, 'statistics': result.data, **saved}
+
     async def _answer_agent(self, principal, conversation_id, request, decision, *, request_id, now,
                             budget, initial_evidence, turn=None, memory=None, on_event=None):
         if turn is None:

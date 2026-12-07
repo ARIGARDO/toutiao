@@ -102,7 +102,11 @@ class ServiceUpgradeBranchTests(unittest.IsolatedAsyncioTestCase):
             'message_id': 'm', 'revision': 1, 'model_id': 'agnes-flash'}),
             'commit_answer': AsyncMock(return_value={'message_id': 'm', 'answer_version_id': 'v'})})()
         service.memory = type('Mem', (), {'prepare': AsyncMock(return_value=None)})()
-        service.search = type('Search', (), {'retrieval': type('R', (), {'validator': object()})()})()
+        service.search = type('Search', (), {
+            'retrieval': type('R', (), {'validator': object()})(),
+            'search': __import__('unittest.mock', fromlist=['AsyncMock']).AsyncMock(
+                return_value={'status': 'ok', 'evidence': [{'id': 'p1'}], 'time_kind': None})})()
+        service.store.record_resolution = __import__('unittest.mock', fromlist=['AsyncMock']).AsyncMock()
         return service
 
     async def test_upgrade_branch_calls_agent(self):
@@ -116,6 +120,7 @@ class ServiceUpgradeBranchTests(unittest.IsolatedAsyncioTestCase):
         with patch('services.agent.service.ContextBuilder') as builder, \
              patch('services.agent.service.EvidenceRegistry') as registry, \
              patch('services.agent.service.GenerationService') as generation, \
+             patch('services.agent.service.resolve_reference', return_value={'status': 'not_needed', 'reference': None}), \
              patch('services.agent.service.should_upgrade_after_rag', return_value=(True, 'gap')):
             builder.return_value.build = AsyncMock(return_value=['span'])
             registry.register = AsyncMock(return_value=type('E', (), {'items': ['e']})())
@@ -124,8 +129,7 @@ class ServiceUpgradeBranchTests(unittest.IsolatedAsyncioTestCase):
             result = await service._answer_rag(
                 type('U', (), {'id': 1})(), 'conv',
                 AgentTaskRequest(question='对比两篇报道'), RouteDecision('rag', 'rule', 'r'),
-                probe={'status': 'ok', 'evidence': [{'id': 'p1'}]}, request_id=None,
-                now=datetime.now(timezone.utc), budget=TaskBudget())
+                request_id=None, now=datetime.now(timezone.utc), budget=TaskBudget())
         self.assertEqual(result['route'], 'agent')
         service._answer_agent.assert_awaited_once()
 
@@ -140,6 +144,7 @@ class ServiceUpgradeBranchTests(unittest.IsolatedAsyncioTestCase):
         with patch('services.agent.service.ContextBuilder') as builder, \
              patch('services.agent.service.EvidenceRegistry') as registry, \
              patch('services.agent.service.GenerationService') as generation, \
+             patch('services.agent.service.resolve_reference', return_value={'status': 'not_needed', 'reference': None}), \
              patch('services.agent.service.should_upgrade_after_rag', return_value=(False, 'sufficient')):
             builder.return_value.build = AsyncMock(return_value=['span'])
             registry.register = AsyncMock(return_value=type('E', (), {'items': ['e']})())
@@ -148,8 +153,7 @@ class ServiceUpgradeBranchTests(unittest.IsolatedAsyncioTestCase):
             result = await service._answer_rag(
                 type('U', (), {'id': 1})(), 'conv',
                 AgentTaskRequest(question='简单问题'), RouteDecision('rag', 'rule', 'r'),
-                probe={'status': 'ok', 'evidence': [{'id': 'p1'}]}, request_id=None,
-                now=datetime.now(timezone.utc), budget=TaskBudget())
+                request_id=None, now=datetime.now(timezone.utc), budget=TaskBudget())
         self.assertEqual(result['route'], 'rag')
         service._answer_agent.assert_not_called()
         service.store.commit_answer.assert_awaited_once()
