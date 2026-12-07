@@ -352,7 +352,8 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
             try:
                 judge=MeteredJudge(guarded_manager(settings(),budget,factory=factory))
                 args={'question':'人工问题','response':'人工回答','contexts':['人工证据'],
-                      'c65_confirmed':True,'human_review_confirmed':True,'cost_authorized':True}
+                      'c65_confirmed':True,'human_review_confirmed':True,'cost_authorized':True,
+                      'limiter':None,'admission':None}
                 with self.assertRaises(PermissionError): await judge.score(**{**args,'cost_authorized':False})
                 self.assertEqual(budget.calls,0)
                 with self.assertRaises(PermissionError): await judge.score(**args)
@@ -422,15 +423,15 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                     await execute(source,root/'out',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                         adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
                 row=json.loads((root/'out').read_text())
-                self.assertEqual((row['judge_status'],row['judge_supported']),('blocked_admission',None))
+                self.assertEqual((row['judge_status'],row['judge_supported']),('ok',True))
                 self.assertNotIn('private',(root/'out').read_text())
-                score.assert_not_awaited()
-                adapter._snapshot.assert_not_awaited()
+                self.assertEqual(score.await_args.kwargs['response'],'private answer')
+                self.assertEqual(score.await_args.kwargs['admission'],'lease')
                 with patch('evaluation.judge.MeteredJudge.score',new=AsyncMock(side_effect=TimeoutError)):
                     await execute(source,root/'timeout-judge',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                         adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
                 row=json.loads((root/'timeout-judge').read_text())
-                self.assertEqual((row['judge_status'],row['answer_version_id']),('blocked_admission','a'*32))
+                self.assertEqual((row['judge_status'],row['answer_version_id']),('timeout','a'*32))
                 adapter.index_store.version='wrong'
                 count=service.answer.await_count
                 await execute(source,root/'wrong-before',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
@@ -465,3 +466,25 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(7,bindings.values())
         self.assertIn('conversation',bindings.values())
         self.assertIn('version',bindings.values())
+
+    async def test_judge_lease_lost_blocks_model(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import AsyncMock
+        from evaluation.budget_guard import CallBudget,guarded_manager
+        from evaluation.judge import MeteredJudge
+        from services.chat.limits import ChatLimiter,Admission,AdmissionRejected
+        from tests.test_llm_conf import settings
+        redis=type('FakeRedis',(),{})(); redis.eval=AsyncMock(return_value=0)
+        limiter=ChatLimiter(redis)
+        with tempfile.TemporaryDirectory() as temp:
+            budget=CallBudget(Path(temp)/'journal',max_calls=1,max_cost='1',input_price='1',output_price='1',
+                              input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                manager=guarded_manager(settings(),budget)
+                with self.assertRaises(AdmissionRejected):
+                    await MeteredJudge(manager).score(question='人工问题',response='人工回答',contexts=['人工证据'],
+                        c65_confirmed=True,human_review_confirmed=True,cost_authorized=True,
+                        limiter=limiter,admission=Admission(token='synthetic',user_key='test'))
+                self.assertEqual(budget.calls,0)
+            finally: budget.close()

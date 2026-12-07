@@ -38,12 +38,13 @@ class ChatExecution:
         self.requests=requests; self.limiter=limiter
         self.deadline=deadline; self.heartbeat_interval=heartbeat_interval
 
-    async def run(self,user_id,conversation_id,key,payload,operation):
+    async def run(self,user_id,conversation_id,key,payload,operation,*,with_admission=False):
+        if type(with_admission) is not bool: raise ValueError('invalid admission callback mode')
         deadline_at=asyncio.get_running_loop().time()+self.deadline
-        return await asyncio.wait_for(self._run(user_id,conversation_id,key,payload,operation,deadline_at),
+        return await asyncio.wait_for(self._run(user_id,conversation_id,key,payload,operation,deadline_at,with_admission),
                                       timeout=self.deadline)
 
-    async def _run(self,user_id,conversation_id,key,payload,operation,deadline_at):
+    async def _run(self,user_id,conversation_id,key,payload,operation,deadline_at,with_admission):
         request=await self.requests.claim(user_id,conversation_id,key,payload)
         if request.get('duplicate'):
             return {'duplicate':True,**request}
@@ -53,13 +54,19 @@ class ChatExecution:
         try:
             admission=await self.limiter.acquire(user_id,key)
             async def maintain():
+                nonlocal generating
                 while not stop_heartbeat.is_set():
                     await asyncio.sleep(self.heartbeat_interval)
                     if stop_heartbeat.is_set(): break
                     await self.limiter.renew(admission)
                     if stop_heartbeat.is_set(): break
                     if generating:
-                        await self.requests.heartbeat(user_id,request_id)
+                        try:
+                            await self.requests.heartbeat(user_id,request_id)
+                        except RequestConflict:
+                            state=await self.requests.read(user_id,request_id)
+                            if state['status']!='completed': raise
+                            generating=False
             heartbeat=asyncio.create_task(maintain())
             await self.requests.transition(user_id,request_id,'pending','generating')
             generating=True
@@ -67,7 +74,7 @@ class ChatExecution:
             if heartbeat.done(): await heartbeat
             async def guarded_operation():
                 with guard_scope(guard):
-                    return await operation(request_id)
+                    return await operation(request_id,admission) if with_admission else await operation(request_id)
             work=asyncio.create_task(guarded_operation())
             done,_=await asyncio.wait({work,heartbeat},
                                       return_when=asyncio.FIRST_COMPLETED)

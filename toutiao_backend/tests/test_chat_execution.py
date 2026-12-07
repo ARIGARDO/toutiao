@@ -168,3 +168,23 @@ class ExecutionTests(unittest.IsolatedAsyncioTestCase):
         release.set()
         with self.assertRaises(TimeoutError): await task
         self.assertEqual(requests.rows['h'],'interrupted')
+
+    async def test_admitted_post_commit_work_keeps_redis_lease(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from services.chat.execution import ChatExecution
+        from services.chat.requests import RequestConflict
+        requests=SimpleNamespace(claim=AsyncMock(return_value={'id':'req'}),transition=AsyncMock(),
+            heartbeat=AsyncMock(side_effect=RequestConflict('completed')),
+            read=AsyncMock(return_value={'status':'completed','answer_version_id':'a'*32}))
+        limiter=SimpleNamespace(lease_ms=300000,acquire=AsyncMock(return_value='lease'),
+                                renew=AsyncMock(),release=AsyncMock())
+        async def operation(request_id,admission):
+            self.assertEqual(admission,'lease')
+            await asyncio.sleep(1.1)
+            return {'status':'complete'}
+        result=await ChatExecution(requests,limiter,heartbeat_interval=1).run(1,'c','key',{},operation,with_admission=True)
+        self.assertEqual(result['state']['status'],'completed')
+        self.assertGreaterEqual(limiter.renew.await_count,2)
+        self.assertEqual(requests.heartbeat.await_count,1)

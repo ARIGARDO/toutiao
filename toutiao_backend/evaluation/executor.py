@@ -115,10 +115,38 @@ class AnswerAdapter:
         conversation=await self.conversation_for(case)
         payload={'request':{'question':case.question},'dataset_version':case.dataset_version}
         key='evaluation-'+hashlib.sha256((case.dataset_version+'\0'+case.id).encode()).hexdigest()
-        async def operation(request_id):
-            return await self.service.answer(self.authorization,conversation,payload['request'],request_id=request_id)
-        result=await self.execution.run(self.user_id,conversation,key,payload,operation)
+        judge={'status':'not_requested','supported':None}; index_changed=False
+        async def operation(request_id,admission):
+            nonlocal index_changed
+            output=await self.service.answer(self.authorization,conversation,payload['request'],request_id=request_id)
+            if self.judge_enabled and output.get('status') in {'complete','partial'}:
+                try:
+                    import html
+                    from .judge import MeteredJudge
+                    try: await check_index()
+                    except Exception:
+                        index_changed=True
+                        return output
+                    answer,contexts=await self._snapshot(conversation,output.get('answer_version_id'))
+                    decision=await asyncio.wait_for(MeteredJudge(self.manager).score(question=case.question,
+                        response=html.unescape(answer),contexts=contexts,c65_confirmed=True,
+                        human_review_confirmed=True,cost_authorized=True,limiter=self.execution.limiter,
+                        admission=admission),timeout=self.judge_timeout)
+                    try: await check_index()
+                    except Exception:
+                        index_changed=True
+                        return output
+                    judge.update(status='ok',supported=decision.supported)
+                except TimeoutError:
+                    judge['status']='timeout'
+                except Exception:
+                    judge['status']='error'
+            elif self.judge_enabled:
+                judge['status']='no_answer'
+            return output
+        result=await self.execution.run(self.user_id,conversation,key,payload,operation,with_admission=True)
         if result.get('duplicate'): return {'status':'error','reason':'duplicate_request'}
+        if index_changed: return {'status':'error','reason':'index_version_unavailable_or_mismatch'}
         output=result['result']; state=result['state']
         try:
             await check_index()
@@ -126,14 +154,8 @@ class AnswerAdapter:
             return {'status':'error','reason':'index_version_unavailable_or_mismatch'}
         if output.get('status')=='service_error': return {'status':'error','reason':'answer_service_error'}
         row={'status':'ok','kind':'answer','answer_status':output.get('status'),
-             'answer_version_id':state.get('answer_version_id'),'judge_status':'not_requested',
-             'judge_supported':None}
-        if self.judge_enabled and output.get('status') in {'complete','partial'}:
-            # ChatExecution has released Redis admission. Do not make another
-            # model call until a separate admitted Judge lifecycle is integrated.
-            row['judge_status']='blocked_admission'
-        elif self.judge_enabled:
-            row['judge_status']='no_answer'
+             'answer_version_id':state.get('answer_version_id'),'judge_status':judge['status'],
+             'judge_supported':judge['supported']}
         return row
 
 
