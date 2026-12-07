@@ -27,3 +27,7 @@
 检索方案必须与适配器及结果策略一致；标注含 time_condition 时因尚无已验证的条件映射，拒绝执行并记录 time_constraint_unverified。`MeteredJudge` 复用 MeteredManager 的共享预算并检查三项操作员声明，只支持证据支持的结构化判定；尚未接入评估执行器、答案快照或真实 RAGAS 语义指标，不能视为正式 Judge 验收通过。
 
 CallBudget 必须显式绑定一个已定价 model_id；同一个共享预算内只允许该模型。消息、结构化 schema 及封装在调用前用 UTF-8 保守估算，不是 Agnes 精确 Tokenizer；估算仍可能与账单不同。当前不支持 Flash 生成与 Pro 评审共用双价目总预算，跨模型 Judge 会在上游请求前拒绝，不能当作双模型评估已完成。
+
+可选 `AnswerAdapter(judge_enabled=True)` 在回答成功持久化后，按用户、会话、回答版本查询受保护历史引用快照并以共享 MeteredManager 调用结构化支持性 Judge；仅执行器门禁上下文内允许 Judge，结果记录版本 ID、状态和布尔判定，不写私有原文或评语。Judge 超时/失败保留已提交答案版本。该逻辑目前仅经 mock 测试，历史快照不是事实核验，尚未完成真实数据库联调和独立复审；不是 RAGAS 全量语义指标，也不应在缺少费用授权时运行。
+
+安全复审后，AnswerAdapter 只有执行器授权上下文内可运行，并在生成前后检查冻结版本与活动 alias；仅前后检查不能证明期间未发生切换后恢复。Judge 由于回答返回时 Redis 准入已释放，当前无论开关均 fail closed 为 blocked_admission，不读取快照、不发出 Judge 请求；此前关于 Judge 可调用的描述已被此状态取代。

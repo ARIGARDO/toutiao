@@ -9,10 +9,14 @@ import json
 import math
 import os
 import re
+from contextvars import ContextVar
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 from .dataset import validate_dataset
+
+_execution_authorized=ContextVar('evaluation_execution_authorized',default=False)
+_execution_index=ContextVar('evaluation_execution_index',default=None)
 
 
 def read_frozen(path, expected_digest):
@@ -60,7 +64,8 @@ class SearchAdapter:
 
 class AnswerAdapter:
     """One metered manager shared by S04 memory, generation and S03 query analysis."""
-    def __init__(self, sessions, search, settings, budget, execution, *, user_id, authorization, conversation_for):
+    def __init__(self, sessions, search, settings, budget, execution, *, user_id, authorization, conversation_for,
+                 judge_enabled=False, judge_timeout=30):
         from services.answer import AnswerService
         from services.chat.execution import ChatExecution
         from services.rag.search import SearchCoordinator
@@ -74,10 +79,39 @@ class AnswerAdapter:
         self.service=AnswerService(sessions,manager,isolated_search,answer_manager=manager)
         self.authorization=authorization; self.conversation_for=conversation_for
         self.execution=execution; self.user_id=user_id
+        self.index_store=search.retrieval.branches.store
+        if type(judge_enabled) is not bool or type(judge_timeout) is not int or not 1<=judge_timeout<=120:
+            raise ValueError('invalid judge configuration')
+        self.sessions=sessions; self.manager=manager; self.judge_enabled=judge_enabled; self.judge_timeout=judge_timeout
+
+    async def _snapshot(self,conversation_id,version_id):
+        from sqlalchemy import select
+        from models.conversation import Conversation,ChatMessage,AnswerVersion,CitationSnapshot
+        async with self.sessions() as session:
+            version=(await session.execute(select(AnswerVersion).join(ChatMessage,
+                AnswerVersion.message_id==ChatMessage.id).join(Conversation,
+                ChatMessage.conversation_id==Conversation.id).where(Conversation.user_id==self.user_id,
+                Conversation.id==conversation_id,AnswerVersion.id==version_id,
+                AnswerVersion.status=='completed'))).scalar_one_or_none()
+            if version is None: raise LookupError('answer snapshot unavailable')
+            citations=(await session.execute(select(CitationSnapshot).where(
+                CitationSnapshot.answer_version_id==version_id).order_by(CitationSnapshot.label))).scalars().all()
+            return version.content,[item.text for item in citations]
 
     async def __call__(self, case):
+        if not _execution_authorized.get():
+            raise PermissionError('evaluation gate required')
         if case.time_condition:
             return {'status':'error','reason':'time_constraint_unverified'}
+        async def check_index():
+            version=_execution_index.get()
+            if not version or self.index_store.version!=version:
+                raise ValueError('index version mismatch')
+            await asyncio.to_thread(self.index_store.check_active)
+        try:
+            await check_index()
+        except Exception:
+            return {'status':'error','reason':'index_version_unavailable_or_mismatch'}
         conversation=await self.conversation_for(case)
         payload={'request':{'question':case.question},'dataset_version':case.dataset_version}
         key='evaluation-'+hashlib.sha256((case.dataset_version+'\0'+case.id).encode()).hexdigest()
@@ -86,9 +120,21 @@ class AnswerAdapter:
         result=await self.execution.run(self.user_id,conversation,key,payload,operation)
         if result.get('duplicate'): return {'status':'error','reason':'duplicate_request'}
         output=result['result']; state=result['state']
+        try:
+            await check_index()
+        except Exception:
+            return {'status':'error','reason':'index_version_unavailable_or_mismatch'}
         if output.get('status')=='service_error': return {'status':'error','reason':'answer_service_error'}
-        return {'status':'ok','kind':'answer','answer_status':output.get('status'),
-                'answer_version_id':state.get('answer_version_id')}
+        row={'status':'ok','kind':'answer','answer_status':output.get('status'),
+             'answer_version_id':state.get('answer_version_id'),'judge_status':'not_requested',
+             'judge_supported':None}
+        if self.judge_enabled and output.get('status') in {'complete','partial'}:
+            # ChatExecution has released Redis admission. Do not make another
+            # model call until a separate admitted Judge lifecycle is integrated.
+            row['judge_status']='blocked_admission'
+        elif self.judge_enabled:
+            row['judge_status']='no_answer'
+        return row
 
 
 def safe_result(result, expected_index_version, scheme):
@@ -101,11 +147,13 @@ def safe_result(result, expected_index_version, scheme):
             raise ValueError('invalid error result')
         return dict(result)
     if result.get('kind')=='answer':
-        if (set(result)!={'status','kind','answer_status','answer_version_id'} or status!='ok' or
+        if (set(result)!={'status','kind','answer_status','answer_version_id','judge_status','judge_supported'} or status!='ok' or
                 result['answer_status'] not in {'complete','partial','insufficient','out_of_coverage',
                     'clarification_required','service_error','stale_evidence','scope_changed','insufficient_budget','non_news'} or
                 (result['answer_version_id'] is not None and (not isinstance(result['answer_version_id'],str) or
-                  not re.fullmatch(r'[0-9a-f]{32}',result['answer_version_id'])))):
+                  not re.fullmatch(r'[0-9a-f]{32}',result['answer_version_id']))) or
+                result['judge_status'] not in {'not_requested','ok','timeout','error','no_answer','blocked_admission'} or
+                (type(result['judge_supported']) is not bool if result['judge_status']=='ok' else result['judge_supported'] is not None)):
             raise ValueError('invalid answer result')
         return dict(result)
     allowed={'status','news_ids','evidence_ids','retrieval_depth','index_version','strategy'}
@@ -168,8 +216,14 @@ async def execute(cases_path, output_path, *, expected_sha256, adapter, scheme,
                 raise
             started=perf_counter()
             try:
-                result=({'status':'error','reason':'time_constraint_unverified'} if case.time_condition
-                        else await asyncio.wait_for(adapter(case),timeout=timeout_seconds))
+                token=_execution_authorized.set(True)
+                index_token=_execution_index.set(frozen_version)
+                try:
+                    result=({'status':'error','reason':'time_constraint_unverified'} if case.time_condition
+                            else await asyncio.wait_for(adapter(case),timeout=timeout_seconds))
+                finally:
+                    _execution_index.reset(index_token)
+                    _execution_authorized.reset(token)
                 result=safe_result(result,frozen_version,scheme)
                 row={**result,'id':case.id,'scheme':scheme,'status':result['status']}
             except TimeoutError:

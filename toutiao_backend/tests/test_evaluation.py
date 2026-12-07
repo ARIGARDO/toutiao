@@ -241,13 +241,12 @@ class ExecutorTests(unittest.IsolatedAsyncioTestCase):
                               input_reserve=8192,output_reserve=2048,model_id='test')
             try:
                 with patch('services.answer.AnswerService',return_value=fake):
-                    adapter=AnswerAdapter(None,SearchCoordinator(None),settings(),budget,ChatExecution(calls,limiter),
+                    adapter=AnswerAdapter(None,SearchCoordinator(SimpleNamespace(branches=SimpleNamespace(store=SimpleNamespace(version='v1',check_active=lambda:None)))),settings(),budget,ChatExecution(calls,limiter),
                         user_id=1,authorization='synthetic',conversation_for=AsyncMock(return_value='session'))
-                    result=await adapter(EvaluationCase.model_validate(case()))
-                self.assertEqual(result['kind'],'answer')
-                self.assertEqual(fake.answer.await_args.kwargs['request_id'],'request')
-                self.assertEqual(limiter.acquire.await_count,1)
-                self.assertNotIn('news_ids',result)
+                    with self.assertRaises(PermissionError): await adapter(EvaluationCase.model_validate(case()))
+                fake.answer.assert_not_awaited()
+                limiter.acquire.assert_not_awaited()
+                adapter.conversation_for.assert_not_awaited()
             finally: budget.close()
 
     async def test_global_index_applies_to_no_evidence_cases(self):
@@ -336,7 +335,7 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
         from evaluation.judge import MeteredJudge,JudgeDecision
         from evaluation.budget_guard import CallBudget,guarded_manager
         from tests.test_llm_conf import settings
-        observed=[]
+        observed=[]; factories=[]
         class FakeModel:
             def with_structured_output(self,*args,**kwargs): return self
             async def ainvoke(self,prompt):
@@ -344,7 +343,9 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                 return {'parsed':JudgeDecision(supported=True,reason='人工证据'),
                         'raw':AIMessage(content='x',usage_metadata={'input_tokens':10,'output_tokens':5,'total_tokens':15})}
         @asynccontextmanager
-        async def factory(spec,policy): yield FakeModel()
+        async def factory(spec,policy):
+            factories.append(1)
+            yield FakeModel()
         with tempfile.TemporaryDirectory() as temp:
             budget=CallBudget(Path(temp)/'journal',max_calls=1,max_cost='1',input_price='1',output_price='1',
                               input_reserve=8192,output_reserve=2048,model_id='test')
@@ -354,12 +355,10 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                       'c65_confirmed':True,'human_review_confirmed':True,'cost_authorized':True}
                 with self.assertRaises(PermissionError): await judge.score(**{**args,'cost_authorized':False})
                 self.assertEqual(budget.calls,0)
-                decision=await judge.score(**args)
-                self.assertTrue(decision.supported)
-                self.assertEqual(budget.calls,1)
-                with self.assertRaises(Exception):
-                    await judge.score(**args)
-                self.assertEqual(len(observed),1)
+                with self.assertRaises(PermissionError): await judge.score(**args)
+                self.assertEqual(budget.calls,0)
+                self.assertEqual(len(observed),0)
+                self.assertEqual(factories,[])
             finally: budget.close()
 
     async def test_priced_model_and_estimated_input_enforced_before_call(self):
@@ -395,3 +394,74 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(count,[])
                 self.assertEqual(budget.calls,0)
             finally: budget.close()
+
+    async def test_answer_snapshot_judge_and_failure_are_preserved(self):
+        import hashlib, json, tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from evaluation.executor import AnswerAdapter, execute
+        from evaluation.budget_guard import CallBudget
+        from services.rag.search import SearchCoordinator
+        from services.chat.execution import ChatExecution
+        from tests.test_llm_conf import settings
+        requests=SimpleNamespace(claim=AsyncMock(return_value={'id':'request'}),transition=AsyncMock(),
+                    read=AsyncMock(return_value={'status':'completed','answer_version_id':'a'*32}))
+        limiter=SimpleNamespace(lease_ms=300000,acquire=AsyncMock(return_value='lease'),renew=AsyncMock(),release=AsyncMock())
+        service=SimpleNamespace(answer=AsyncMock(return_value={'status':'complete'}))
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp); source=root/'dataset'; source.write_text(json.dumps(case())+'\n')
+            budget=CallBudget(root/'journal',max_calls=2,max_cost='1',input_price='1',output_price='1',
+                              input_reserve=8192,output_reserve=2048,model_id='test')
+            try:
+                with patch('services.answer.AnswerService',return_value=service):
+                    adapter=AnswerAdapter(None,SearchCoordinator(SimpleNamespace(branches=SimpleNamespace(store=SimpleNamespace(version='v1',check_active=lambda:None)))),settings(),budget,ChatExecution(requests,limiter),
+                        user_id=1,authorization='secret',conversation_for=AsyncMock(return_value='session'),judge_enabled=True)
+                adapter._snapshot=AsyncMock(return_value=('private answer',['private evidence']))
+                with patch('evaluation.judge.MeteredJudge.score',new=AsyncMock(return_value=SimpleNamespace(supported=True))) as score:
+                    await execute(source,root/'out',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                        adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
+                row=json.loads((root/'out').read_text())
+                self.assertEqual((row['judge_status'],row['judge_supported']),('blocked_admission',None))
+                self.assertNotIn('private',(root/'out').read_text())
+                score.assert_not_awaited()
+                adapter._snapshot.assert_not_awaited()
+                with patch('evaluation.judge.MeteredJudge.score',new=AsyncMock(side_effect=TimeoutError)):
+                    await execute(source,root/'timeout-judge',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                        adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
+                row=json.loads((root/'timeout-judge').read_text())
+                self.assertEqual((row['judge_status'],row['answer_version_id']),('blocked_admission','a'*32))
+                adapter.index_store.version='wrong'
+                count=service.answer.await_count
+                await execute(source,root/'wrong-before',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                    adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
+                self.assertEqual(json.loads((root/'wrong-before').read_text())['reason'],'index_version_unavailable_or_mismatch')
+                self.assertEqual(service.answer.await_count,count)
+                adapter.index_store.version='v1'
+                seen=[]
+                def switch_alias():
+                    seen.append(1)
+                    if len(seen)==2: raise ValueError('alias switched')
+                adapter.index_store.check_active=switch_alias
+                await execute(source,root/'changed-after',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+                    adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
+                changed=json.loads((root/'changed-after').read_text())
+                self.assertEqual(changed['status'],'error')
+                self.assertEqual(changed['reason'],'index_version_unavailable_or_mismatch')
+            finally: budget.close()
+
+    async def test_snapshot_query_is_user_and_conversation_scoped(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock,MagicMock
+        from evaluation.executor import AnswerAdapter
+        session=MagicMock()
+        session.execute=AsyncMock(side_effect=[SimpleNamespace(scalar_one_or_none=lambda:SimpleNamespace(content='answer')),
+                          SimpleNamespace(scalars=lambda:SimpleNamespace(all=lambda:[SimpleNamespace(text='context')]))])
+        context=MagicMock(); context.__aenter__=AsyncMock(return_value=session); context.__aexit__=AsyncMock()
+        adapter=object.__new__(AnswerAdapter); adapter.user_id=7; adapter.sessions=lambda:context
+        response,contexts=await adapter._snapshot('conversation','version')
+        self.assertEqual((response,contexts),('answer',['context']))
+        bindings=session.execute.await_args_list[0].args[0].compile().params
+        self.assertIn(7,bindings.values())
+        self.assertIn('conversation',bindings.values())
+        self.assertIn('version',bindings.values())
