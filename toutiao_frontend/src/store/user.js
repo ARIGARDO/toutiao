@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import axios from 'axios';
+import { showToast } from 'vant';
 import { apiConfig } from '../config/api';
 
 export const useUserStore = defineStore('user', {
@@ -98,6 +99,42 @@ export const useUserStore = defineStore('user', {
       this.userInfo = null;
       this.token = '';
       this.isLogin = false;
+    },
+
+    // 启动时校验持久化的登录状态；仅本地认证 401 时清理，网络错误不误退出
+    async restoreSession() {
+      if (!this.token || !this.isLogin) return { valid: false };
+      try {
+        const response = await axios.get(`${apiConfig.baseURL}/api/user/info`, {
+          headers: { Authorization: this.token },
+          validateStatus: () => true,
+        });
+        if (response.status === 401 || response.data?.code === 401) {
+          this.logout();
+          return { valid: false, expired: true };
+        }
+        if (response.data?.code === 200) {
+          this.userInfo = response.data.data;
+          this.isLogin = true;
+        }
+        return { valid: true };
+      } catch (error) {
+        if (error.response?.status === 401) {
+          this.logout();
+          return { valid: false, expired: true };
+        }
+        // 网络/上游异常不清理本地登录态
+        return { valid: true, offline: true };
+      }
+    },
+
+    // 多个并发 401 只提示一次，避免反复跳转
+    notifyAuthExpired() {
+      const now = Date.now();
+      if (now - this._authNoticeAt < 3000) return;
+      this._authNoticeAt = now;
+      this.logout();
+      showToast({ message: '登录已过期，请重新登录', position: 'bottom' });
     },
 
     // 获取用户信息
@@ -237,12 +274,8 @@ export const useUserStore = defineStore('user', {
 
   // 添加持久化配置
   persist: {
-    enabled: true,
-    strategies: [
-      {
-        key: 'user-store',
-        storage: localStorage
-      }
-    ]
+    key: 'user-store',
+    storage: localStorage,
+    pick: ['userInfo', 'token', 'isLogin', 'userBio']
   }
 });

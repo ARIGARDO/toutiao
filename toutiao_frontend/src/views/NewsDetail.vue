@@ -48,14 +48,15 @@
           <div class="nd-ai-head">
             <div class="nd-ai-title"><span class="nd-ai-icon small">AI</span> 本篇解读</div>
             <div>
-              <button v-if="aiLoading" class="nd-text-btn" @click="stopAi">停止</button>
+              <button v-if="aiTask.status==='loading'" class="nd-text-btn" @click="stopAi">停止</button>
               <button v-else class="nd-text-btn" @click="aiOpen=false">收起</button>
             </div>
           </div>
-          <div v-if="aiLoading" class="nd-ai-progress"><span class="nd-dot"></span> 正在阅读原文并整理要点…</div>
+          <div v-if="aiTask.status==='loading'" class="nd-ai-progress"><span class="nd-dot"></span> 正在阅读原文并整理要点…</div>
           <div v-if="aiError" class="nd-ai-error">{{ aiError }}<button class="nd-text-btn" @click="regenerateAi">重试</button></div>
           <div v-else class="nd-ai-body" v-html="aiHtml"></div>
-          <div v-if="!aiLoading && !aiError" class="nd-ai-actions">
+          <div v-if="aiTask.status==='stopped'" class="nd-ai-stopped">已停止生成，已保留已生成内容</div>
+          <div v-if="aiTask.status!=='loading' && !aiError" class="nd-ai-actions">
             <button class="nd-text-btn" @click="copyAi">复制</button>
             <button class="nd-text-btn" @click="regenerateAi">重新生成</button>
             <span class="nd-ai-bound">仅依据新闻 #{{ newsId }} 原文</span>
@@ -86,7 +87,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useNewsStore } from '../store/modules/news'
 import { useHistoryStore } from '../store/modules/history'
@@ -113,47 +114,79 @@ const contentParagraphs = computed(() => {
   return newsStore.newsDetail.content.split('\n\n').filter(p => p.trim())
 })
 
-// ---------- AI 原地解读 ----------
+// ---------- AI 原地解读（任务状态与展开状态分离） ----------
 const aiOpen = ref(false)
-const aiLoading = ref(false)
+const aiTask = reactive({ newsId: null, requestId: 0, status: 'idle' })
 const aiContent = ref('')
 const aiError = ref('')
 const aiCache = new Map()
 let aiController = null
+
 const aiHtml = computed(() => {
   const value = aiContent.value || ''
   if (!value) return ''
   try { return DOMPurify.sanitize(marked.parse(value, { gfm: true, breaks: true }), { USE_PROFILES: { html: true } }) } catch (e) { return '' }
 })
-watch(newsId, () => {
+function cancelAi () {
   if (aiController) { aiController.abort(); aiController = null }
-  aiOpen.value = false; aiLoading.value = false; aiContent.value = ''; aiError.value = ''
-}, { immediate: true })
+  aiTask.requestId += 1
+  aiTask.newsId = null
+  aiTask.status = 'idle'
+}
+function resetAi () {
+  cancelAi()
+  aiOpen.value = false
+  aiContent.value = ''
+  aiError.value = ''
+}
+function isCurrentTask (id, requestId) {
+  return aiTask.newsId === id && aiTask.requestId === requestId
+}
 async function openAi () {
   if (!userStore.getLoginStatus) {
     showToast({ message: '请先登录后再使用 AI 解读', position: 'bottom' })
     router.push('/login'); return
   }
   aiOpen.value = true
-  const cached = aiCache.get(newsId.value)
-  if (cached) { aiContent.value = cached; return }
+  const id = newsId.value
+  const cached = aiCache.get(id)
+  if (cached) { aiContent.value = cached; aiTask.newsId = id; aiTask.status = 'done'; return }
+  if (aiTask.status === 'loading' && aiTask.newsId === id) return
   await startAi()
 }
 async function startAi () {
-  aiLoading.value = true; aiContent.value = ''; aiError.value = ''
+  if (aiTask.status === 'loading') return
+  const id = newsId.value
+  const requestId = ++aiTask.requestId
+  aiTask.newsId = id
+  aiTask.status = 'loading'
+  aiContent.value = ''
+  aiError.value = ''
   aiController = new AbortController()
   try {
-    await streamNewsInterpret(newsId.value, userStore.token, crypto.randomUUID(), (event, data) => {
+    await streamNewsInterpret(id, userStore.token, crypto.randomUUID(), (event, data) => {
+      if (!isCurrentTask(id, requestId)) return
       if (event === 'delta') aiContent.value += data.text || ''
-      if (event === 'error') aiError.value = '生成失败，请稍后重试'
-      if (event === 'done' && data.status === 'complete') aiCache.set(newsId.value, aiContent.value)
+      if (event === 'error') { aiTask.status = 'error'; aiError.value = data.code === 'authentication' ? '模型服务鉴权异常，请联系管理员' : '生成失败，请稍后重试' }
+      if (event === 'done' && data.status === 'complete') {
+        aiTask.status = 'done'
+        aiCache.set(id, aiContent.value)
+      }
     }, aiController.signal)
   } catch (error) {
-    if (error.name !== 'AbortError') aiError.value = '生成失败，请稍后重试'
-  } finally { aiLoading.value = false; aiController = null }
+    if (error.name !== 'AbortError' && isCurrentTask(id, requestId)) {
+      aiTask.status = 'error'; aiError.value = '生成失败，请稍后重试'
+    }
+  } finally {
+    if (isCurrentTask(id, requestId)) aiController = null
+  }
 }
-function stopAi () { if (aiController) aiController.abort(); aiLoading.value = false }
-function regenerateAi () { aiCache.delete(newsId.value); aiOpen.value = true; startAi() }
+function stopAi () {
+  if (aiController) { aiController.abort(); aiController = null }
+  aiTask.requestId += 1
+  aiTask.status = aiContent.value ? 'stopped' : 'idle'
+}
+function regenerateAi () { aiCache.delete(newsId.value); aiOpen.value = true; aiTask.status = 'idle'; startAi() }
 async function copyAi () { try { await navigator.clipboard.writeText(aiContent.value); showToast('已复制') } catch (e) { showToast('复制失败') } }
 onBeforeUnmount(() => { if (aiController) aiController.abort() })
 
@@ -207,42 +240,32 @@ const toggleFavorite = async () => {
   }
 }
 
-// 组件挂载时获取新闻详情并添加到浏览历史
-onMounted(async () => {
-  await newsStore.getNewsDetail(newsId.value)
-
-  // 添加到浏览历史
+// 新闻详情加载：同一组件内切换新闻 ID 时也必须重新拉取数据
+let loadSeq = 0
+async function loadNews (id) {
+  const seq = ++loadSeq
+  newsStore.newsDetail = {}
+  await newsStore.getNewsDetail(id)
+  if (seq !== loadSeq) return
   if (newsStore.newsDetail.id) {
-    // 先调用API记录浏览历史
     if (userStore.getLoginStatus) {
-      try {
-        const result = await historyStore.addHistoryApi(newsStore.newsDetail.id);
-        console.log('记录浏览历史API结果:', result);
-      } catch (error) {
-        console.error('记录浏览历史API失败:', error);
-      }
+      try { await historyStore.addHistoryApi(newsStore.newsDetail.id) } catch (error) { console.error('记录浏览历史API失败:', error) }
     }
-
-    // 无论API是否成功，都添加到本地浏览历史
-    // historyStore.addHistory(newsStore.newsDetail);
-  }
-
-  // 加载收藏数据
-  favoriteStore.loadFavorites()
-
-  // 检查文章收藏状态
-  if (userStore.getLoginStatus && newsStore.newsDetail.id) {
-    const result = await favoriteStore.checkFavoriteStatusApi(newsStore.newsDetail.id)
-    if (result.success && !result.isLocal) {
-      // 如果API请求成功且不是本地状态，更新本地收藏状态
-      if (result.isFavorite && !favoriteStore.isFavorite(newsStore.newsDetail.id)) {
-        favoriteStore.addFavorite(newsStore.newsDetail)
-      } else if (!result.isFavorite && favoriteStore.isFavorite(newsStore.newsDetail.id)) {
-        favoriteStore.removeFavorite(newsStore.newsDetail.id)
+    favoriteStore.loadFavorites()
+    if (userStore.getLoginStatus) {
+      const result = await favoriteStore.checkFavoriteStatusApi(newsStore.newsDetail.id)
+      if (result.success && !result.isLocal) {
+        if (result.isFavorite && !favoriteStore.isFavorite(newsStore.newsDetail.id)) favoriteStore.addFavorite(newsStore.newsDetail)
+        else if (!result.isFavorite && favoriteStore.isFavorite(newsStore.newsDetail.id)) favoriteStore.removeFavorite(newsStore.newsDetail.id)
       }
     }
   }
-})
+}
+watch(newsId, (id, old) => {
+  if (id === old) return
+  resetAi()
+  loadNews(id)
+}, { immediate: true })
 </script>
 
 <style scoped>
@@ -335,6 +358,14 @@ onMounted(async () => {
 .related-item {
   display: flex;
   align-items: center;
+  padding: 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background .15s;
+}
+
+.related-item:hover {
+  background: #f7f8fa;
 }
 
 .related-image {
@@ -383,4 +414,5 @@ onMounted(async () => {
 .nd-ai-actions { display: flex; align-items: center; gap: 4px; margin-top: 12px; border-top: 1px solid #f1f1f2; padding-top: 10px; }
 .nd-ai-bound { margin-left: auto; font-size: 11px; color: #a0a4aa; }
 .nd-ai-error { font-size: 13px; color: #c0392b; display: flex; align-items: center; gap: 8px; }
+.nd-ai-stopped { font-size: 12px; color: #8b9198; margin-top: 8px; }
 </style>

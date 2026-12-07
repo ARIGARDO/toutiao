@@ -14,7 +14,24 @@
 </template>
 
 <script setup>
-// App.vue 作为根组件
+import { onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { showToast } from 'vant'
+import { useUserStore } from './store/user'
+
+const route = useRoute()
+const router = useRouter()
+const userStore = useUserStore()
+
+onMounted(async () => {
+  const result = await userStore.restoreSession()
+  if (result.expired) {
+    showToast({ message: '登录已过期，请重新登录', position: 'bottom' })
+    if (route.path.startsWith('/aichat') || route.path.startsWith('/news/detail')) {
+      router.push('/login')
+    }
+  }
+})
 </script>
 
 <style>

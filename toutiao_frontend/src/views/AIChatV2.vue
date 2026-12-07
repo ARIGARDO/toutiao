@@ -202,6 +202,8 @@ const errorMessages = {
   outcome_unknown: '服务端结果待确认，请刷新会话',
   request_conflict: '请求标识冲突，请重新发起',
   not_found: '会话或请求不存在',
+  authentication: '模型服务鉴权异常，请联系管理员',
+  provider_error: '模型服务暂时不可用，请稍后重试',
 };
 const toolLabels = { search_news: '检索相关新闻', news_detail: '读取新闻原文', news_stats: '统计新闻数据' };
 function toolLabel(tool) { return toolLabels[tool] || '处理'; }

@@ -1,4 +1,10 @@
 import { apiConfig } from '../config/api.js';
+import pinia from '../store';
+import { useUserStore } from '../store/user';
+
+function authExpired () {
+  try { useUserStore(pinia).notifyAuthExpired() } catch (e) { /* store 尚未初始化时忽略 */ }
+}
 
 const BASE = `${apiConfig.baseURL}/api/v1/ai`;
 
@@ -8,7 +14,10 @@ export async function aiRequest(path, token, options = {}) {
     ...options,
     headers: { Authorization: token, 'Content-Type': 'application/json', ...options.headers },
   });
-  if (!response.ok) throw new Error(`AI 服务请求失败（${response.status}）`);
+  if (!response.ok) {
+    if (response.status === 401) { authExpired(); throw new Error('登录已过期，请重新登录'); }
+    throw new Error(`AI 服务请求失败（${response.status}）`);
+  }
   return response.status === 204 ? null : response.json();
 }
 
@@ -67,7 +76,10 @@ export async function streamChat(conversationId, token, key, request, onEvent, s
     headers: { Authorization: token, 'Content-Type': 'application/json', 'Idempotency-Key': key },
     ...(regenerate ? {} : { body: JSON.stringify(request) }),
   });
-  if (!response.ok) throw new Error(`AI 服务请求失败（${response.status}）`);
+  if (!response.ok) {
+    if (response.status === 401) { authExpired(); throw new Error('登录已过期，请重新登录'); }
+    throw new Error(`AI 服务请求失败（${response.status}）`);
+  }
   await consumeEvents(response.body, onEvent);
 }
 
@@ -78,6 +90,9 @@ export async function streamNewsInterpret(newsId, token, key, onEvent, signal) {
     method: 'POST', signal,
     headers: { Authorization: token, 'Idempotency-Key': key },
   });
-  if (!response.ok) throw new Error(`解读服务请求失败（${response.status}）`);
+  if (!response.ok) {
+    if (response.status === 401) { authExpired(); throw new Error('登录已过期，请重新登录'); }
+    throw new Error(`解读服务请求失败（${response.status}）`);
+  }
   await consumeEvents(response.body, onEvent);
 }
