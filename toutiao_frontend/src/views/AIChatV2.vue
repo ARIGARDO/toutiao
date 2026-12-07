@@ -309,12 +309,12 @@ async function run(question, regenerate = false) {
   generating.value = true;
   let current;
   try {
-    const id = await ensureConversation();
     if (!regenerate) messages.value.push({ id: undefined, role: 'user', content: question });
     current = reactive({ role: 'assistant', content: '', citations: [], sources: [], streaming: true, sourcesOpen: false,
       tools: [{ tool: 'analysis', label: '分析问题', status: 'running', detail: '' }], toolsOpen: true });
     messages.value.push(current);
-    nextTick(scrollToBottom);
+    nextTick(() => scrollToBottom(true));
+    const id = await ensureConversation();
     await streamChat(id, token(), crypto.randomUUID(),
       { question, news_id: contextNewsId.value, mode: 'auto' }, (event, data) => {
         if (event === 'delta') {
