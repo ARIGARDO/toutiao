@@ -50,7 +50,7 @@
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
         </button>
         <div class="pc-topbar-title">{{ activeSession ? activeSession.title : '新对话' }}</div>
-        <button class="pc-icon-btn mobile-only" title="新建会话" @click="newChat">
+        <button class="pc-icon-btn mobile-only pc-new-btn" title="新建会话" @click="newChat">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
         </button>
       </header>
@@ -140,7 +140,7 @@
         <div class="pc-disclaimer">AI 生成内容仅供参考，请以原文为准</div>
       </div>
     </main>
-    <tab-bar v-if="isMobile" />
+    <tab-bar />
   </div>
 </template>
 
@@ -397,7 +397,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-session-empty{color:#9aa0a6;font-size:12px;padding:12px 8px}
 .pc-sidebar-foot{display:flex;align-items:center;gap:8px;font-size:12px;color:#6b7280;padding:10px 6px;border-top:1px solid #ececee}
 .pc-user-dot{width:22px;height:22px;border-radius:50%;background:#dfe3e8}
-.pc-main{flex:1;display:flex;flex-direction:column;min-width:0;background:#fff}
+.pc-main{flex:1;display:flex;flex-direction:column;min-width:0;background:#fff;padding-bottom:56px;box-sizing:border-box}
 .pc-topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-bottom:1px solid #f1f1f2;min-height:44px;box-sizing:border-box}
 .pc-topbar-title{font-size:13px;color:#6b7280}
 .pc-scroll{flex:1;overflow-y:auto;padding:28px 16px 16px}
@@ -446,6 +446,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-send{width:36px;height:36px;border-radius:50%;border:none;background:#1f2328;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 36px}
 .pc-send:disabled{background:#e5e7eb;color:#b0b4ba;cursor:default}
 .pc-send.stop{background:#f3f4f6;color:#1f2328}
+.pc-new-btn{border:1.5px solid #1f2328;border-radius:50%;color:#1f2328;width:30px;height:30px}
 .pc-disclaimer{max-width:780px;margin:8px auto 0;text-align:center;font-size:11px;color:#a0a4aa}
 .markdown-body :deep(p){margin:0 0 14px}
 .markdown-body :deep(h1),.markdown-body :deep(h2),.markdown-body :deep(h3){margin:18px 0 10px;font-weight:600;line-height:1.4}
@@ -468,7 +469,6 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
   .pc-scroll{padding:20px 14px 12px}
   .pc-welcome{padding-top:8vh}
   .pc-welcome h1{font-size:22px}
-  .pc-main{padding-bottom:52px;box-sizing:border-box}
   .pc-example{font-size:12px}
   .pc-user-bubble{max-width:86%}
 }
