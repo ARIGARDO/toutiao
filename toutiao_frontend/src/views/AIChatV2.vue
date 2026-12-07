@@ -97,15 +97,7 @@
 
                 <div class="pc-ai-body markdown-body" v-html="renderMarkdown(message.content, message.streaming)"></div>
                 <div v-if="message.streaming" class="pc-typing"><span></span><span></span><span></span></div>
-
-                <div v-if="!message.streaming && message.content" class="pc-actions">
-                  <button title="复制" @click="copyMessage(message)">
-                    <svg viewBox="0 0 24 24" width="16" height="16"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
-                  </button>
-                  <button title="重新生成" @click="regenerate(message)">
-                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                  </button>
-                </div>
+                <div v-if="message.notice" class="pc-notice">{{ message.notice }}<button v-if="!message.streaming" @click="retryMessage(message)">重试</button></div>
 
                 <div v-if="message.sources && message.sources.length" class="pc-sources">
                   <button class="pc-sources-head" @click="message.sourcesOpen=!message.sourcesOpen">
@@ -121,6 +113,15 @@
                     </a>
                   </div>
                 </div>
+                <div v-if="!message.streaming && message.content" class="pc-actions">
+                  <button title="复制" @click="copyMessage(message)">
+                    <svg viewBox="0 0 24 24" width="16" height="16"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
+                  </button>
+                  <button title="重新生成" @click="regenerate(message)">
+                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                  </button>
+                </div>
+
               </template>
             </div>
           </div>
@@ -288,7 +289,7 @@ function stop() {
   const last = messages.value[messages.value.length - 1];
   if (last && last.role === 'assistant' && last.streaming) {
     last.streaming = false;
-    if (!last.content) last.notice = '已停止生成';
+    last.notice = last.content ? '已停止生成，已保留已生成内容' : '已停止生成';
   }
 }
 async function ensureConversation() {
@@ -301,15 +302,16 @@ async function ensureConversation() {
   await refreshConversations();
   return created.id;
 }
-async function run(question, regenerate = false) {
+async function run(question, regenerate = false, reuseUser = false) {
   if (generating.value) return;
   if (!token()) { showToast('请先登录'); router.push('/login'); return; }
   const generation = { id: undefined };
-  controller = new AbortController();
+  const abortController = new AbortController();
+  controller = abortController;
   generating.value = true;
   let current;
   try {
-    if (!regenerate) messages.value.push({ id: undefined, role: 'user', content: question });
+    if (!regenerate && !reuseUser) messages.value.push({ id: undefined, role: 'user', content: question });
     current = reactive({ role: 'assistant', content: '', citations: [], sources: [], streaming: true, sourcesOpen: false,
       tools: [{ tool: 'analysis', label: '分析问题', status: 'running', detail: '' }], toolsOpen: true });
     messages.value.push(current);
@@ -380,7 +382,7 @@ async function run(question, regenerate = false) {
             current.notice = current.content ? '' : `未生成完整回答：${result.status || '未知状态'}`;
           }
         }
-      }, controller.signal, regenerate);
+      }, abortController.signal, regenerate);
   } catch (error) {
     if (current) {
       current.streaming = false;
@@ -391,6 +393,10 @@ async function run(question, regenerate = false) {
     controller = null; generating.value = false;
     if (current && !current.streaming) { await refreshConversations(); }
   }
+}
+function runningLabel(message) {
+  const running = (message.tools || []).find(t => t.status === 'running');
+  return running ? running.label : '正在生成回答';
 }
 function markStep(message, tool, status) {
   const item = message.tools.find(t => t.tool === tool);
@@ -414,6 +420,13 @@ async function regenerate(message) {
   if (!previous || previous.role !== 'user' || !conversationId.value) return;
   messages.value.splice(index, 1);
   await run(previous.content, true);
+}
+async function retryMessage(message) {
+  const index = messages.value.indexOf(message);
+  const previous = messages.value[index - 1];
+  if (index < 0 || !previous || previous.role !== 'user' || generating.value) return;
+  messages.value.splice(index, 1);
+  await run(previous.content, false, true);
 }
 async function copyMessage(message) {
   try { await navigator.clipboard.writeText(message.content); showToast('已复制'); } catch (e) { showToast('复制失败'); }
@@ -474,6 +487,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-actions button{border:none;background:transparent;color:#9aa0a6;width:28px;height:28px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .pc-actions button:hover{background:#f4f4f5;color:#3c4043}
 
+.pc-notice{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#9a6b3f;background:#fbf7f1;border-radius:8px;padding:7px 10px}
+.pc-notice button{border:none;background:transparent;color:#4f7ea8;font-size:12px;cursor:pointer;padding:0}
 .pc-trace{margin-bottom:10px}
 .pc-trace-head{display:inline-flex;align-items:center;gap:8px;border:none;background:transparent;border-radius:6px;padding:2px 0;font-size:12px;color:#9aa0a6;cursor:pointer}
 .pc-trace-head:hover{color:#6b7280}
