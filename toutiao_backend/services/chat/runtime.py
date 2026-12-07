@@ -67,7 +67,7 @@ class ChatRuntime:
                 legacy = json.loads(self.config.legacy_manifest.read_text()) if self.config.legacy_manifest else None
                 source = NewsSource(AsyncSessionLocal, legacy_manifest=legacy)
                 self.agent = AgentService(AsyncSessionLocal, self.manager, self.search, source,
-                                          model_id='agnes-flash')
+                                          model_id='agnes-flash', answer_manager=self.answer_manager)
             return self.agent
 
     async def close(self):

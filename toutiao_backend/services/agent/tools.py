@@ -62,6 +62,28 @@ class ToolResult:
     error_code: str | None = None
 
 
+def format_stats_result(metric, data, criteria=None, queried_at=None):
+    """Turn structured stats into deterministic user-facing Chinese text."""
+    # Never expose raw dicts, None, or internal field names.
+    if metric == 'news_count':
+        value = int((data or {}).get('count') or 0)
+        body = f'知识库共有 {value} 条新闻。'
+    elif metric == 'views_total':
+        value = int((data or {}).get('views_total') or 0)
+        body = f'知识库新闻总浏览量为 {value} 次。'
+    elif metric == 'category_count':
+        items = (data or {}).get('categories') or []
+        parts = [f"{item.get('name') or '未分类'} {int(item.get('count') or 0)} 条" for item in items]
+        body = '各分类新闻数量：' + '、'.join(parts) + '。' if parts else '当前没有分类统计数据。'
+    elif metric == 'publish_by_month':
+        items = (data or {}).get('months') or []
+        parts = [f"{item.get('month')} {int(item.get('count') or 0)} 条" for item in items]
+        body = '按月发布数量：' + '、'.join(parts) + '。' if parts else '当前没有按月统计数据。'
+    else:
+        body = '统计结果已生成。'
+    return body + '统计范围为知识库收录内容，不代表外部真实总量。'
+
+
 def _clip(value, limit=MAX_SUMMARY):
     text = value if isinstance(value, str) else str(value)
     return text[:limit]
@@ -225,8 +247,7 @@ class NewsStatsTool:
         return ToolResult(status='ok', data={'metric': args.metric, 'result': data,
                                              'criteria': criteria, 'queried_at': queried_at,
                                              'note': '仅为知识库收录量，不代表外部真实总量'},
-                          summary=_clip('统计 %s：%s（口径：%s，查询时间 %s）' % (
-                              args.metric, data, criteria, queried_at)))
+                          summary=_clip(format_stats_result(args.metric, data, criteria, queried_at)))
 
 
 class ToolRegistry:

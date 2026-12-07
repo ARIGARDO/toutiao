@@ -25,7 +25,7 @@ from utils.auth import get_current_user
 from .budget import BudgetExhausted, TaskBudget
 from .graph import AgentOutcome, AgentRunner
 from .routing import Router, should_upgrade_after_rag
-from .tools import NewsStatsArgs, ToolContext, build_default_registry
+from .tools import NewsStatsArgs, ToolContext, build_default_registry, format_stats_result
 
 
 class AgentTaskRequest(BaseModel):
@@ -50,10 +50,12 @@ def parse_stats_args(question, *, category_id=None):
 
 
 class AgentService:
-    def __init__(self, sessions, manager, search, source, *, model_id='agnes-flash', agent_step_delay=0.0):
+    def __init__(self, sessions, manager, search, source, *, model_id='agnes-flash', agent_step_delay=0.0,
+                 answer_manager=None):
         self.sessions = sessions
         self.source = source
         self.manager = manager
+        self.answer_manager = answer_manager or manager
         self.search = search
         self.source = source
         self.model_id = model_id
@@ -62,7 +64,7 @@ class AgentService:
         self.router = Router(manager, model_id=model_id)
         self.registry = build_default_registry(coordinator=search, source=source, sessions=sessions,
                                                indexer=search.retrieval.validator)
-        self.answer_service = AnswerService(sessions, manager, search, answer_manager=manager)
+        self.answer_service = AnswerService(sessions, manager, search, answer_manager=self.answer_manager)
         self.agent_step_delay = agent_step_delay
 
     async def _authenticate(self, authorization):
@@ -137,7 +139,7 @@ class AgentService:
                 spans = await ContextBuilder(self.search.retrieval.validator).build(evidence, budget=3072)
                 registry = await EvidenceRegistry.register(self.search.retrieval.validator, spans, budget=3072)
                 if registry.items:
-                    result = await GenerationService(self.manager).answer(
+                    result = await GenerationService(self.answer_manager).answer(
                         request.question, registry, memory=memory, model_id=self.model_id,
                         on_delta=on_delta)
             except Exception:
@@ -192,7 +194,7 @@ class AgentService:
         memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
                                            exclude_from_sequence=state['question_sequence'],
                                            expected_last_sequence=state['answer_sequence'])
-        runner = AgentRunner(manager=self.manager, registry=self.registry,
+        runner = AgentRunner(manager=self.answer_manager, registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, memory=memory, on_event=on_event, on_delta=on_delta)
         outcome = await runner.run(question=question, user_id=principal.id, news_id=news_id,
@@ -230,8 +232,8 @@ class AgentService:
                     'route': 'stats', 'route_reason': decision.reason, 'tool_status': result.status,
                     **saved}
         data = result.data.get('result')
-        answer = '统计结果：%s。口径：%s。查询时间：%s。%s' % (
-            data, result.data.get('criteria'), result.data.get('queried_at'), result.data.get('note'))
+        answer = format_stats_result(result.data.get('metric'), data,
+                                     result.data.get('criteria'), result.data.get('queried_at'))
         saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
                                                request_id=request_id,
                                                trace=[{'tool':'news_stats','status':'ok','summary':'统计查询'}])
@@ -246,7 +248,7 @@ class AgentService:
         if memory is None:
             memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
                                                exclude_message_id=turn['message_id'])
-        runner = AgentRunner(manager=self.manager, registry=self.registry,
+        runner = AgentRunner(manager=self.answer_manager, registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, now=now, memory=memory, on_event=on_event,
                              step_delay=self.agent_step_delay, on_delta=on_delta)

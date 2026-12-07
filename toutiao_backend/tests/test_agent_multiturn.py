@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from services.agent.routing import Router
-from services.agent.tools import NewsDetailTool, SearchNewsTool, NewsStatsTool
+from services.agent.tools import NewsDetailTool, SearchNewsTool, NewsStatsTool, format_stats_result
 from tests.test_agent_graph import FakeIndexer, FakeManager, _point
 
 
@@ -31,6 +31,19 @@ class ToolDescriptionTests(unittest.TestCase):
         self.assertIn('新闻内容/同类新闻汇总不要使用', NewsStatsTool.description)
         self.assertIn('原文', NewsDetailTool.description)
 
+
+class StatsFormatTests(unittest.TestCase):
+    def test_category_stats_are_natural_language(self):
+        text=format_stats_result('category_count', {'categories':[{'name':'头条','count':50},{'name':'社会','count':51}]})
+        self.assertIn('头条 50 条',text)
+        self.assertIn('社会 51 条',text)
+        self.assertNotIn('{',text)
+        self.assertNotIn('None',text)
+
+    def test_count_stats_do_not_expose_raw_dict(self):
+        text=format_stats_result('news_count', {'count':403})
+        self.assertIn('403 条新闻',text)
+        self.assertNotIn('count',text)
 
 class DetailEvidenceTests(unittest.IsolatedAsyncioTestCase):
     async def test_detail_reads_return_citable_evidence(self):
