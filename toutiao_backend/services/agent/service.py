@@ -33,7 +33,8 @@ class AgentTaskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4096)
     news_id: int | None = Field(default=None, gt=0)
     category_id: int | None = Field(default=None, gt=0)
-    mode: str = Field(default='auto', pattern=r'^(auto|manual)$')
+    mode: str = Field(default='auto', pattern=r'^(auto|manual|rag|agent)$')
+    rewrite: bool = False
 
 
 def parse_stats_args(question, *, category_id=None):
@@ -73,6 +74,7 @@ class AgentService:
     async def answer(self, authorization, conversation_id, request, *, request_id=None, now=None, on_event=None, force_route=None):
         principal = await self._authenticate(authorization)
         request = AgentTaskRequest.model_validate(request)
+        request.mode = 'manual' if request.mode == 'rag' else 'auto'
         now = now or datetime.now(ZoneInfo('Asia/Shanghai'))
         budget = TaskBudget()
         if force_route in {'agent', 'stats', 'rag'}:
@@ -111,13 +113,16 @@ class AgentService:
             reference = None
         probe = await self.search.search(request.question, now=now, mode='hybrid_rerank', top_k=5,
                                          news_id=request.news_id, category_id=request.category_id,
-                                         rewrite=False, model_id=self.model_id, context_terms=reference)
+                                         rewrite=False, model_id=self.model_id, context_terms=reference,
+                                         include_criteria=True)
         evidence = probe.get('evidence') or []
+        probe_criteria = probe.get('_criteria')
         result = {'status': 'insufficient', 'answer': '', 'citations': []}
         if probe.get('status') == 'ok' and evidence:
             try:
                 await self.store.record_resolution(principal.id, conversation_id, turn,
-                                                   {'time_kind': probe.get('time_kind'), 'reference': reference})
+                                                   {'criteria': probe_criteria.model_dump(mode='json') if probe_criteria is not None else None,
+                                                    'time_kind': probe.get('time_kind'), 'reference': reference})
                 spans = await ContextBuilder(self.search.retrieval.validator).build(evidence, budget=3072)
                 registry = await EvidenceRegistry.register(self.search.retrieval.validator, spans, budget=3072)
                 if registry.items:
@@ -147,6 +152,52 @@ class AgentService:
                 'citations': result.get('citations') or [], 'route': 'rag',
                 'route_reason': decision.reason, 'usage': result.get('usage'),
                 'usage_source': result.get('usage_source', 'unknown'), **saved}
+
+    async def regenerate(self, authorization, conversation_id, *, request_id=None, on_event=None):
+        principal = await self._authenticate(authorization)
+        state = await self.store.regeneration_state(principal.id, conversation_id)
+        scope = dict(state['request_scope'])
+        mode = scope.get('mode', 'rag')
+        question = state['question']
+        news_id = scope.get('news_id')
+        category_id = scope.get('category_id')
+        budget = TaskBudget()
+        decision = await self.router.decide(question, news_id=news_id, category_id=category_id,
+                                           mode='manual' if mode == 'rag' else 'auto', budget=budget)
+        if on_event is not None:
+            await on_event('route', {'route': decision.route, 'source': decision.source,
+                                     'reason': decision.reason, 'regenerate': True})
+        if decision.route != 'agent':
+            result = await self.answer_service.regenerate(authorization, conversation_id,
+                                                          request_id=request_id, on_delta=None)
+            result['route'] = 'rag'
+            result['route_reason'] = decision.reason
+            return result
+        memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
+                                           exclude_from_sequence=state['question_sequence'],
+                                           expected_last_sequence=state['answer_sequence'])
+        runner = AgentRunner(manager=self.manager, registry=self.registry,
+                             indexer=self.search.retrieval.validator, model_id=self.model_id,
+                             budget=budget, memory=memory, on_event=on_event)
+        outcome = await runner.run(question=question, user_id=principal.id, news_id=news_id,
+                                   category_id=category_id, mode='auto')
+        if outcome.status not in {'complete', 'partial'} or not outcome.answer:
+            return {'status': outcome.status, 'answer': outcome.answer or '', 'citations': [],
+                    'route': 'agent', 'route_reason': decision.reason,
+                    'tool_trace': outcome.tool_trace, 'budget': outcome.budget,
+                    'error': outcome.error}
+        version_id = await self.store.regenerate(principal.id, conversation_id, state['message_id'],
+                                                 outcome.answer, expected_revision=state['revision'],
+                                                 expected_model=state['model_id'], citations=outcome.citations,
+                                                 request_id=request_id)
+        saved = {'answer_version_id': version_id}
+        return {'status': outcome.status, 'answer': outcome.answer, 'citations': outcome.citations,
+                'route': 'agent', 'route_reason': decision.reason, 'tool_trace': outcome.tool_trace,
+                'budget': outcome.budget, 'usage': {'input_tokens': outcome.budget.get('input_tokens', 0),
+                                                    'output_tokens': outcome.budget.get('output_tokens', 0),
+                                                    'total_tokens': outcome.budget.get('input_tokens', 0)
+                                                    + outcome.budget.get('output_tokens', 0)},
+                'usage_source': 'actual', **saved}
 
     async def _answer_stats(self, principal, conversation_id, request, decision, *, request_id, now):
         turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
