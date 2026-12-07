@@ -207,6 +207,10 @@ async def create_conversation(body:CreateConversation,user:User=Depends(ai_user)
 
 @router.get('/conversations')
 async def list_conversations(user:User=Depends(ai_user)):
+    try:
+        await ConversationStore(AsyncSessionLocal).backfill_default_titles(user.id)
+    except Exception:
+        pass
     async with AsyncSessionLocal() as session:
         rows=(await session.execute(select(Conversation).where(Conversation.user_id==user.id)
               .order_by(Conversation.created_at.desc(),Conversation.id.desc()).limit(100))).scalars().all()

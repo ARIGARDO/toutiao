@@ -107,11 +107,15 @@ async def stream_agent_answer(execution, service, *, user_id, authorization, con
             await emit('status', {'state': 'pending'})
             async def operation(request_id):
                 await emit('status', {'state': 'generating', 'request_id': request_id})
+                async def delta(text):
+                    await execution.requests.append_partial(user_id, request_id, text)
+                    await emit('delta', {'text': text, 'provisional': True})
                 if regenerate:
                     return await service.regenerate(authorization, conversation_id,
-                                                    request_id=request_id, on_event=on_event)
+                                                    request_id=request_id, on_event=on_event,
+                                                    on_delta=delta)
                 return await service.answer(authorization, conversation_id, payload['request'],
-                                            request_id=request_id, on_event=on_event,
+                                            request_id=request_id, on_event=on_event, on_delta=delta,
                                             force_route=payload.get('force_route'))
             result = await execution.run(user_id, conversation_id, key, payload, operation)
             if result.get('duplicate'):

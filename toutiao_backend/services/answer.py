@@ -138,14 +138,16 @@ class AnswerService:
             return {'status':'service_error','reason':'evidence_unavailable','answer':'','citations':[]}
         if fresh.items!=registry.items:
             return {'status':'stale_evidence','answer':'','citations':[]}
+        trace=[{'tool':'search_news','status':'ok','summary':f"检索到 {len(result.get('evidence') or [])} 条证据"}]
         if regenerate:
             version_id=await self.store.regenerate(principal.id,conversation_id,turn['message_id'],
                 generated['answer'],expected_revision=turn['revision'],expected_model=turn['model_id'],
-                citations=generated['citations'],request_id=request_id)
+                citations=generated['citations'],request_id=request_id,trace=trace)
             saved={'message_id':turn['message_id'],'answer_version_id':version_id}
         else:
             saved=await self.store.commit_answer(principal.id,conversation_id,turn,
-                                                 generated['answer'],generated['citations'],request_id=request_id)
+                                                 generated['answer'],generated['citations'],request_id=request_id,
+                                                 trace=trace)
         generated.update(saved, memory_status=memory.status,
                          reference_status=reference_status,retrieval_count=result.get('retrieval_count'))
         return generated

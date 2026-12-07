@@ -28,7 +28,7 @@ class AgentStreamTests(unittest.IsolatedAsyncioTestCase):
                         'state': {'status': 'completed'}, 'result': result}
 
         class Service:
-            async def answer(self, auth, conversation, request, *, request_id, on_event, force_route=None):
+            async def answer(self, auth, conversation, request, *, request_id, on_event, on_delta=None, force_route=None):
                 self.force_route = force_route
                 await on_event('route', {'route': 'agent', 'source': 'requested_mode', 'reason': 'x'})
                 await on_event('tool_start', {'tool': 'search_news', 'args': {'query': 'q'}})
@@ -82,7 +82,7 @@ class ModeRoutingTests(unittest.IsolatedAsyncioTestCase):
                         'result': result}
         class Agent:
             router = SimpleNamespace(decide=AsyncMock(return_value=RouteDecision('agent', 'rule', 'x')))
-            async def answer(self, auth, conversation, request, *, request_id, on_event, force_route=None):
+            async def answer(self, auth, conversation, request, *, request_id, on_event, on_delta=None, force_route=None):
                 await on_event('route', {'route': 'agent', 'source': 'requested_mode', 'reason': 'x'})
                 return {'status': 'complete', 'answer': '回答', 'citations': [], 'route': 'agent',
                         'tool_trace': [], 'budget': {}, 'usage': None, 'usage_source': 'unknown'}
@@ -104,7 +104,7 @@ class ModeRoutingTests(unittest.IsolatedAsyncioTestCase):
                         'result': result}
         class Agent:
             router = SimpleNamespace(decide=AsyncMock(return_value=RouteDecision('agent', 'rule', 'multi')))
-            async def answer(self, auth, conversation, request, *, request_id, on_event, force_route=None):
+            async def answer(self, auth, conversation, request, *, request_id, on_event, on_delta=None, force_route=None):
                 self.force_route = force_route
                 return {'status': 'complete', 'answer': '回答', 'citations': [], 'route': 'agent',
                         'tool_trace': [], 'budget': {}, 'usage': None, 'usage_source': 'unknown'}

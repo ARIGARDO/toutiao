@@ -10,6 +10,11 @@ def _id(value):
     return value
 
 
+def _derive_title(text):
+    cleaned=' '.join(str(text).split())
+    return cleaned[:30] if cleaned else '新会话'
+
+
 def _text(value, maximum):
     if (not isinstance(value, str) or not value.strip() or len(value) > maximum
             or (maximum == 60000 and len(value.encode('utf-8')) > 60000)):
@@ -106,6 +111,7 @@ class ConversationStore:
             return [{'id':r.id,'sequence':r.sequence,'role':r.role,
                      'content':latest[r.id].content if r.id in latest else r.content,
                      'answer_version_id':latest[r.id].id if r.id in latest else None,
+                     'trace': (r.request_scope or {}).get('trace') if isinstance(r.request_scope, dict) else None,
                      'citations':citations.get(latest[r.id].id,[]) if r.id in latest else []} for r in rows]
 
     async def state(self, user_id, conversation_id):
@@ -118,6 +124,8 @@ class ConversationStore:
         async with self.sessions.begin() as session:
             conversation=await self._owned(session,user_id,conversation_id,lock=True)
             settings.select(conversation.model_id)
+            if conversation.next_sequence == 0 and (conversation.title or '').strip() in {'', '新会话'}:
+                conversation.title = _derive_title(content)
             row=ChatMessage(conversation_id=conversation.id,sequence=conversation.next_sequence,
                             role='user',content=content,request_scope=request_scope)
             session.add(row)
@@ -125,6 +133,18 @@ class ConversationStore:
             conversation.revision+=1
             await session.flush()
             return {'message_id':row.id,'revision':conversation.revision,'model_id':conversation.model_id}
+
+    async def backfill_default_titles(self,user_id):
+        _id(user_id)
+        async with self.sessions.begin() as session:
+            rows=(await session.execute(select(Conversation).where(
+                Conversation.user_id==user_id,Conversation.title=='新会话'))).scalars().all()
+            for conversation in rows:
+                message=(await session.execute(select(ChatMessage).where(
+                    ChatMessage.conversation_id==conversation.id,ChatMessage.role=='user')
+                    .order_by(ChatMessage.sequence).limit(1))).scalar_one_or_none()
+                if message is not None:
+                    conversation.title=_derive_title(message.content)
 
     async def regeneration_state(self,user_id,conversation_id):
         async with self.sessions() as session:
@@ -151,7 +171,7 @@ class ConversationStore:
             scope['_resolved']=resolution
             message.request_scope=scope
 
-    async def commit_answer(self,user_id,conversation_id,turn,answer,citations,*,request_id=None):
+    async def commit_answer(self,user_id,conversation_id,turn,answer,citations,*,request_id=None,trace=None):
         _text(answer,60000)
         if not isinstance(citations,(list,tuple)):
             raise ValueError('invalid citations')
@@ -165,7 +185,8 @@ class ConversationStore:
             if latest is None or latest.id!=turn['message_id'] or latest.role!='user':
                 raise RuntimeError('conversation turn changed')
             row=ChatMessage(conversation_id=conversation.id,sequence=conversation.next_sequence,
-                            role='assistant',content=answer)
+                            role='assistant',content=answer,
+                            request_scope={'trace': trace} if trace else None)
             session.add(row); conversation.next_sequence+=1; conversation.revision+=1
             await session.flush()
             version=AnswerVersion(message_id=row.id,version=1,content=answer,status='completed',
@@ -181,7 +202,7 @@ class ConversationStore:
             await self._complete_request(session,user_id,conversation.id,request_id,version.id)
             return {'message_id':row.id,'answer_version_id':version.id}
 
-    async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model, citations=(), request_id=None):
+    async def regenerate(self, user_id, conversation_id, message_id, content, *, expected_revision, expected_model, citations=(), request_id=None, trace=None):
         _text(content, 60000)
         if type(expected_revision) is not int or expected_revision < 0:
             raise ValueError('invalid expected revision')
@@ -198,6 +219,8 @@ class ConversationStore:
             previous = (await session.execute(select(AnswerVersion.version).where(
                 AnswerVersion.message_id == latest.id).order_by(AnswerVersion.version.desc())
                 .limit(1))).scalar_one()
+            if trace:
+                latest.request_scope = {'trace': trace}
             version = AnswerVersion(message_id=latest.id, version=previous + 1, content=content,
                                     status='completed', model_id=conversation.model_id)
             session.add(version)

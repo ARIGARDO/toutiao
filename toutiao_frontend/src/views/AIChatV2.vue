@@ -55,7 +55,7 @@
         </button>
       </header>
 
-      <div class="pc-scroll" ref="scrollEl">
+      <div class="pc-scroll" ref="scrollEl" @scroll="onScroll">
         <div class="pc-center">
           <div v-if="!messages.length" class="pc-welcome">
             <div class="pc-welcome-mark">AI</div>
@@ -75,18 +75,19 @@
                 <div class="pc-user-bubble">{{ message.content }}</div>
               </template>
               <template v-else>
-                <div v-if="message.tools && message.tools.length" class="pc-agent">
-                  <button class="pc-agent-head" @click="message.toolsOpen=!message.toolsOpen">
+                <div v-if="message.tools && message.tools.length" class="pc-trace">
+                  <button class="pc-trace-head" @click="message.toolsOpen=!message.toolsOpen">
                     <span class="pc-agent-dot" :class="{busy: message.streaming}"></span>
-                    <span v-if="message.streaming">正在处理：{{ runningLabel(message) }}</span>
-                    <span v-else>已完成 {{ message.tools.length }} 个步骤</span>
-                    <svg viewBox="0 0 24 24" width="14" height="14" :style="{transform: message.toolsOpen?'rotate(180deg)':'none'}"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+                    <span v-if="message.streaming">正在分析 · {{ runningLabel(message) }}</span>
+                    <span v-else>分析过程 · {{ message.tools.length }} 步</span>
+                    <svg viewBox="0 0 24 24" width="13" height="13" :style="{transform: message.toolsOpen?'rotate(180deg)':'none'}"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
                   </button>
-                  <div v-if="message.toolsOpen" class="pc-agent-steps">
-                    <div v-for="(tool, ti) in message.tools" :key="ti" class="pc-agent-step" :class="tool.status">
+                  <div v-if="message.toolsOpen" class="pc-trace-steps">
+                    <div v-for="(tool, ti) in message.tools" :key="ti" class="pc-trace-step" :class="tool.status">
                       <span class="pc-step-icon">
-                        <svg v-if="tool.status==='running'" class="spin" viewBox="0 0 24 24" width="14" height="14"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none" stroke-dasharray="38 14" stroke-linecap="round"/></svg>
-                        <svg v-else viewBox="0 0 24 24" width="14" height="14"><path d="M5 12l4 4L19 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <svg v-if="tool.status==='running'" class="spin" viewBox="0 0 24 24" width="13" height="13"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none" stroke-dasharray="38 14" stroke-linecap="round"/></svg>
+                        <svg v-else-if="tool.status==='error'" viewBox="0 0 24 24" width="13" height="13"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                        <svg v-else viewBox="0 0 24 24" width="13" height="13"><path d="M5 12l4 4L19 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
                       </span>
                       <span class="pc-step-label">{{ tool.label }}</span>
                       <span v-if="tool.detail" class="pc-step-detail">{{ tool.detail }}</span>
@@ -145,7 +146,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { showToast, showConfirmDialog } from 'vant';
 import { marked } from 'marked';
@@ -161,6 +162,7 @@ const input = ref('');
 const inputEl = ref(null);
 const scrollEl = ref(null);
 const generating = ref(false);
+const autoFollow = ref(true);
 const isMobile = ref(window.innerWidth < 760);
 const onResize = () => { isMobile.value = window.innerWidth < 760; };
 window.addEventListener('resize', onResize);
@@ -205,7 +207,7 @@ const errorMessages = {
   authentication: '模型服务鉴权异常，请联系管理员',
   provider_error: '模型服务暂时不可用，请稍后重试',
 };
-const toolLabels = { search_news: '检索相关新闻', news_detail: '读取新闻原文', news_stats: '统计新闻数据' };
+const toolLabels = { analysis: '分析问题', plan: '规划任务', retrieval: '检索新闻并整理证据', answer: '生成回答', search_news: '检索相关新闻', news_detail: '读取新闻原文', news_stats: '统计新闻数据' };
 function toolLabel(tool) { return toolLabels[tool] || '处理'; }
 function renderMarkdown(text, streaming) {
   let value = text || '';
@@ -218,14 +220,22 @@ function renderMarkdown(text, streaming) {
     return DOMPurify.sanitize(marked.parse(value, { gfm: true, breaks: true }), { USE_PROFILES: { html: true } });
   } catch (e) { return ''; }
 }
-function scrollToBottom() { if (scrollEl.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight; }
+function onScroll() {
+  const el = scrollEl.value;
+  if (!el) return;
+  autoFollow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+}
+function scrollToBottom(force = false) {
+  if (!scrollEl.value) return;
+  if (force || autoFollow.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight;
+}
 function autoGrow() {
   const el = inputEl.value; if (!el) return;
   el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 180) + 'px';
 }
 function newChat() {
   stop();
-  conversationId.value = ''; messages.value = []; input.value = ''; drawerOpen.value = false;
+  conversationId.value = ''; messages.value = []; input.value = ''; drawerOpen.value = false; autoFollow.value = true;
   nextTick(() => inputEl.value && inputEl.value.focus());
 }
 async function refreshConversations() {
@@ -242,7 +252,9 @@ async function loadHistory(id) {
     messages.value = (data.messages || []).map(item => ({
       id: item.id, role: item.role, content: item.content,
       citations: item.citations || [], sources: (item.citations || []).map(c => ({ label: c.label, title: c.title, newsId: c.news_id, date: (c.publish_time || '').slice(0, 10) })),
-      streaming: false, tools: [], toolsOpen: false, sourcesOpen: false,
+      streaming: false, sourcesOpen: false,
+      tools: (item.trace || []).map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', detail: t.summary || '' })),
+      toolsOpen: false,
     }));
     nextTick(scrollToBottom);
   } catch (error) { showToast(error.message); }
@@ -299,13 +311,40 @@ async function run(question, regenerate = false) {
   try {
     const id = await ensureConversation();
     if (!regenerate) messages.value.push({ id: undefined, role: 'user', content: question });
-    current = { role: 'assistant', content: '', citations: [], sources: [], tools: [], toolsOpen: false, sourcesOpen: false, streaming: true };
+    current = reactive({ role: 'assistant', content: '', citations: [], sources: [], streaming: true, sourcesOpen: false,
+      tools: [{ tool: 'analysis', label: '分析问题', status: 'running', detail: '' }], toolsOpen: true });
     messages.value.push(current);
     nextTick(scrollToBottom);
     await streamChat(id, token(), crypto.randomUUID(),
       { question, news_id: contextNewsId.value, mode: 'auto' }, (event, data) => {
-        if (event === 'delta') { current.content += data.text || ''; }
+        if (event === 'delta') {
+          current.content += data.text || '';
+          markStep(current, 'retrieval', 'done');
+          if (!current.tools.some(t => t.tool === 'answer')) current.tools.push({ tool: 'answer', label: '生成回答', status: 'running', detail: '' });
+          maybeRefreshTitle();
+        }
+        if (event === 'status' && data.state === 'generating') {
+          if (!current.tools.some(t => t.tool === 'retrieval' || t.tool === 'news_stats')) {
+            current.tools.push({ tool: 'retrieval', label: '检索新闻并整理证据', status: 'running', detail: '' });
+          }
+          maybeRefreshTitle();
+        }
+        if (event === 'route') {
+          markStep(current, 'analysis', 'done');
+          if (data.route === 'agent') {
+            markStep(current, 'retrieval', 'done');
+            if (!current.tools.some(t => t.tool === 'plan')) current.tools.push({ tool: 'plan', label: '规划任务', status: 'done', detail: '' });
+          } else if (data.route === 'stats') {
+            markStep(current, 'retrieval', 'done');
+            if (!current.tools.some(t => t.tool === 'news_stats')) current.tools.push({ tool: 'news_stats', label: '查询统计数据', status: 'running', detail: '' });
+          } else {
+            const item = current.tools.find(t => t.tool === 'retrieval');
+            if (!item) current.tools.push({ tool: 'retrieval', label: '检索新闻并整理证据', status: 'running', detail: '' });
+          }
+          maybeRefreshTitle();
+        }
         if (event === 'tool_start') {
+          markStep(current, 'retrieval', 'done');
           current.tools.push({ tool: data.tool, label: toolLabel(data.tool), status: 'running', detail: '' });
           current.toolsOpen = true;
         }
@@ -313,15 +352,21 @@ async function run(question, regenerate = false) {
           const target = [...current.tools].reverse().find(t => t.tool === data.tool && t.status === 'running');
           if (target) { target.status = data.status === 'ok' ? 'done' : 'error'; target.detail = data.summary || ''; }
         }
-        if (event === 'tool_end') current.toolsOpen = false;
+        if (event === 'tool_end') { current.toolsOpen = false; }
         if (event === 'error') {
           current.streaming = false;
           current.notice = errorMessages[data.code] || '请求未完成，请稍后重试';
         }
         if (event === 'done') {
           current.streaming = false;
+          current.tools.forEach(t => { if (t.status === 'running') t.status = 'done'; });
           if (data.duplicate) { current.notice = '请求已存在，请刷新会话查看结果'; return; }
           const result = data.result || {};
+          if (result.citations && result.citations.length) {
+            const retrieval = current.tools.find(t => t.tool === 'retrieval');
+            if (retrieval) retrieval.detail = `引用 ${result.citations.length} 条`;
+          }
+          current.toolsOpen = false;
           if (result.status === 'complete' || result.status === 'partial') {
             current.content = result.answer || current.content;
             current.citations = result.citations || [];
@@ -347,10 +392,19 @@ async function run(question, regenerate = false) {
     if (current && !current.streaming) { await refreshConversations(); }
   }
 }
+function markStep(message, tool, status) {
+  const item = message.tools.find(t => t.tool === tool);
+  if (item) item.status = status;
+}
+let titleRefreshTimer = null;
+function maybeRefreshTitle() {
+  if (titleRefreshTimer) return;
+  titleRefreshTimer = setTimeout(() => { titleRefreshTimer = null; refreshConversations(); }, 500);
+}
 async function send() {
   const question = input.value.trim();
   if (!question || generating.value) return;
-  input.value = ''; autoGrow();
+  input.value = ''; autoGrow(); autoFollow.value = true;
   await run(question);
 }
 async function regenerate(message) {
@@ -419,6 +473,16 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-actions{display:flex;gap:4px;margin-top:8px;color:#9aa0a6}
 .pc-actions button{border:none;background:transparent;color:#9aa0a6;width:28px;height:28px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .pc-actions button:hover{background:#f4f4f5;color:#3c4043}
+
+.pc-trace{margin-bottom:10px}
+.pc-trace-head{display:inline-flex;align-items:center;gap:8px;border:none;background:transparent;border-radius:6px;padding:2px 0;font-size:12px;color:#9aa0a6;cursor:pointer}
+.pc-trace-head:hover{color:#6b7280}
+.pc-trace-steps{margin-top:6px;padding-left:4px;display:flex;flex-direction:column;gap:6px}
+.pc-trace-step{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.5;color:#9aa0a6}
+.pc-trace-step.done{color:#8b9198}
+.pc-trace-step.error{color:#c0392b}
+.pc-trace-step .pc-step-detail{color:#b0b4ba;font-size:11px}
+
 .pc-agent{margin-bottom:10px}
 .pc-agent-head{display:inline-flex;align-items:center;gap:8px;border:1px solid #e5e7eb;background:#fafafa;border-radius:999px;padding:6px 12px;font-size:12px;color:#6b7280;cursor:pointer}
 .pc-agent-dot{width:7px;height:7px;border-radius:50%;background:#9aa0a6}

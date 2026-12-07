@@ -1,9 +1,7 @@
 import { apiConfig } from '../config/api.js';
-import pinia from '../store';
-import { useUserStore } from '../store/user';
 
 function authExpired () {
-  try { useUserStore(pinia).notifyAuthExpired() } catch (e) { /* store 尚未初始化时忽略 */ }
+  try { window.dispatchEvent(new CustomEvent('auth-expired')); } catch (e) { /* 非浏览器环境忽略 */ }
 }
 
 const BASE = `${apiConfig.baseURL}/api/v1/ai`;

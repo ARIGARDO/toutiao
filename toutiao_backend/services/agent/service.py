@@ -73,7 +73,7 @@ class AgentService:
             raise PermissionError('authenticated principal required')
         return principal
 
-    async def answer(self, authorization, conversation_id, request, *, request_id=None, now=None, on_event=None, force_route=None):
+    async def answer(self, authorization, conversation_id, request, *, request_id=None, now=None, on_event=None, on_delta=None, force_route=None):
         principal = await self._authenticate(authorization)
         request = AgentTaskRequest.model_validate(request)
         request.mode = 'manual' if request.mode == 'rag' else 'auto'
@@ -95,12 +95,13 @@ class AgentService:
         if decision.route == 'agent':
             return await self._answer_agent(principal, conversation_id, request, decision,
                                             request_id=request_id, now=now, budget=budget,
-                                            initial_evidence=[], on_event=on_event)
+                                            initial_evidence=[], on_event=on_event, on_delta=on_delta)
         # RAG 路线：标准检索→证据→生成；仅在未产生有效回答且满足 R-01 时升级
         return await self._answer_rag(principal, conversation_id, request, decision,
-                                      request_id=request_id, now=now, budget=budget, on_event=on_event)
+                                      request_id=request_id, now=now, budget=budget, on_event=on_event,
+                                      on_delta=on_delta)
 
-    async def _answer_rag(self, principal, conversation_id, request, decision, *, request_id, now, budget, on_event=None):
+    async def _answer_rag(self, principal, conversation_id, request, decision, *, request_id, now, budget, on_event=None, on_delta=None):
         turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
                                            self.manager.settings, request_scope=request.model_dump())
         memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
@@ -129,7 +130,8 @@ class AgentService:
                 registry = await EvidenceRegistry.register(self.search.retrieval.validator, spans, budget=3072)
                 if registry.items:
                     result = await GenerationService(self.manager).answer(
-                        request.question, registry, memory=memory, model_id=self.model_id)
+                        request.question, registry, memory=memory, model_id=self.model_id,
+                        on_delta=on_delta)
             except Exception:
                 result = {'status': 'service_error', 'answer': '', 'citations': []}
         if result.get('status') == 'insufficient':
@@ -142,20 +144,24 @@ class AgentService:
                 return await self._answer_agent(principal, conversation_id, request, decision,
                                                 request_id=request_id, now=now, budget=budget,
                                                 initial_evidence=evidence, turn=turn, memory=memory,
-                                                on_event=on_event)
+                                                on_event=on_event, on_delta=on_delta)
         if result.get('status') in {'complete', 'partial'} and result.get('answer'):
             saved = await self.store.commit_answer(principal.id, conversation_id, turn, result['answer'],
-                                                   result.get('citations') or [], request_id=request_id)
+                                                   result.get('citations') or [], request_id=request_id,
+                                                   trace=[{'tool':'search_news','status':'ok',
+                                                           'summary':f'检索到 {len(evidence)} 条证据'}])
         else:
             saved = await self.store.commit_answer(principal.id, conversation_id, turn,
                                                    result.get('answer') or '证据不足，未能生成回答。', [],
-                                                   request_id=request_id)
+                                                   request_id=request_id,
+                                                   trace=[{'tool':'search_news','status':'ok',
+                                                           'summary':f'检索到 {len(evidence)} 条证据'}])
         return {'status': result.get('status'), 'answer': result.get('answer', ''),
                 'citations': result.get('citations') or [], 'route': 'rag',
                 'route_reason': decision.reason, 'usage': result.get('usage'),
                 'usage_source': result.get('usage_source', 'unknown'), **saved}
 
-    async def regenerate(self, authorization, conversation_id, *, request_id=None, on_event=None):
+    async def regenerate(self, authorization, conversation_id, *, request_id=None, on_event=None, on_delta=None):
         principal = await self._authenticate(authorization)
         state = await self.store.regeneration_state(principal.id, conversation_id)
         scope = dict(state['request_scope'])
@@ -171,7 +177,7 @@ class AgentService:
                                      'reason': decision.reason, 'regenerate': True})
         if decision.route != 'agent':
             result = await self.answer_service.regenerate(authorization, conversation_id,
-                                                          request_id=request_id, on_delta=None)
+                                                          request_id=request_id, on_delta=on_delta)
             result['route'] = 'rag'
             result['route_reason'] = decision.reason
             return result
@@ -180,7 +186,7 @@ class AgentService:
                                            expected_last_sequence=state['answer_sequence'])
         runner = AgentRunner(manager=self.manager, registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
-                             budget=budget, memory=memory, on_event=on_event)
+                             budget=budget, memory=memory, on_event=on_event, on_delta=on_delta)
         outcome = await runner.run(question=question, user_id=principal.id, news_id=news_id,
                                    category_id=category_id, mode='auto')
         if outcome.status not in {'complete', 'partial'} or not outcome.answer:
@@ -191,7 +197,7 @@ class AgentService:
         version_id = await self.store.regenerate(principal.id, conversation_id, state['message_id'],
                                                  outcome.answer, expected_revision=state['revision'],
                                                  expected_model=state['model_id'], citations=outcome.citations,
-                                                 request_id=request_id)
+                                                 request_id=request_id, trace=outcome.tool_trace)
         saved = {'answer_version_id': version_id}
         return {'status': outcome.status, 'answer': outcome.answer, 'citations': outcome.citations,
                 'route': 'agent', 'route_reason': decision.reason, 'tool_trace': outcome.tool_trace,
@@ -210,7 +216,8 @@ class AgentService:
         if result.status != 'ok':
             answer = '统计服务暂不可用，请稍后重试。' if result.status == 'error' else '当前范围不支持该统计请求。'
             saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
-                                                   request_id=request_id)
+                                                   request_id=request_id,
+                                                   trace=[{'tool':'news_stats','status':'ok','summary':'统计查询'}])
             return {'status': 'insufficient', 'answer': answer, 'citations': [],
                     'route': 'stats', 'route_reason': decision.reason, 'tool_status': result.status,
                     **saved}
@@ -218,12 +225,13 @@ class AgentService:
         answer = '统计结果：%s。口径：%s。查询时间：%s。%s' % (
             data, result.data.get('criteria'), result.data.get('queried_at'), result.data.get('note'))
         saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
-                                               request_id=request_id)
+                                               request_id=request_id,
+                                               trace=[{'tool':'news_stats','status':'ok','summary':'统计查询'}])
         return {'status': 'complete', 'answer': answer, 'citations': [], 'route': 'stats',
                 'route_reason': decision.reason, 'statistics': result.data, **saved}
 
     async def _answer_agent(self, principal, conversation_id, request, decision, *, request_id, now,
-                            budget, initial_evidence, turn=None, memory=None, on_event=None):
+                            budget, initial_evidence, turn=None, memory=None, on_event=None, on_delta=None):
         if turn is None:
             turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
                                                self.manager.settings, request_scope=request.model_dump())
@@ -233,7 +241,7 @@ class AgentService:
         runner = AgentRunner(manager=self.manager, registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, now=now, memory=memory, on_event=on_event,
-                             step_delay=self.agent_step_delay)
+                             step_delay=self.agent_step_delay, on_delta=on_delta)
         outcome: AgentOutcome = await runner.run(question=request.question, user_id=principal.id,
                                                  news_id=request.news_id,
                                                  category_id=request.category_id, mode=request.mode)
@@ -243,11 +251,11 @@ class AgentService:
         if status in {'complete', 'partial'} and outcome.answer:
             saved = await self.store.commit_answer(principal.id, conversation_id, turn,
                                                    outcome.answer, outcome.citations,
-                                                   request_id=request_id)
+                                                   request_id=request_id, trace=outcome.tool_trace)
         else:
             saved = await self.store.commit_answer(principal.id, conversation_id, turn,
                                                    outcome.answer or '证据不足或任务提前终止，未能生成完整回答。',
-                                                   [], request_id=request_id)
+                                                   [], request_id=request_id, trace=outcome.tool_trace)
             if status == 'error':
                 status = 'service_error'
         return {'status': status, 'answer': outcome.answer, 'citations': outcome.citations,

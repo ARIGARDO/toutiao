@@ -48,7 +48,7 @@ class AgentRunner:
 
     def __init__(self, *, manager, registry: ToolRegistry, indexer, model_id=None,
                  budget: TaskBudget | None = None, now=None, max_steps=6, memory=None, on_event=None,
-                 step_delay=0.0):
+                 step_delay=0.0, on_delta=None):
         if not isinstance(registry, ToolRegistry):
             raise ValueError('tool registry required')
         self.manager = manager
@@ -64,6 +64,7 @@ class AgentRunner:
         if not isinstance(step_delay, (int, float)) or step_delay < 0 or step_delay > 30:
             raise ValueError('invalid step delay')
         self.step_delay = float(step_delay)
+        self.on_delta = on_delta
         spec = manager.settings.select(model_id)
         if not getattr(spec.capabilities, 'tools', False):
             raise AgentUnsupportedModel('model does not support tool calling')
@@ -199,7 +200,7 @@ class AgentRunner:
             if self.step_delay:
                 await asyncio.sleep(self.step_delay)
             result = await self.generator.answer(state['question'], registry, memory=self.memory,
-                                                 model_id=self.model_id)
+                                                 model_id=self.model_id, on_delta=self.on_delta)
             usage = result.get('usage') or {}
             if result.get('usage_source') == 'actual':
                 try:

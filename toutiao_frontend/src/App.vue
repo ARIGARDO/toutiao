@@ -14,7 +14,7 @@
 </template>
 
 <script setup>
-import { onMounted } from 'vue'
+import { onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { useUserStore } from './store/user'
@@ -23,7 +23,9 @@ const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 
+const onAuthExpired = () => userStore.notifyAuthExpired()
 onMounted(async () => {
+  window.addEventListener('auth-expired', onAuthExpired)
   const result = await userStore.restoreSession()
   if (result.expired) {
     showToast({ message: '登录已过期，请重新登录', position: 'bottom' })
@@ -32,6 +34,7 @@ onMounted(async () => {
     }
   }
 })
+onBeforeUnmount(() => window.removeEventListener('auth-expired', onAuthExpired))
 </script>
 
 <style>
