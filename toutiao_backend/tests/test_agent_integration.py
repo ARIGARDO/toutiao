@@ -133,6 +133,50 @@ class AgentIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(result.get('route'), {'rag', 'agent'})
         self.assertEqual(result.get('status'), 'complete')
 
+    async def test_r01_upgrade_after_insufficient_rag(self):
+        """真实检索 + 假模型：标准 RAG 回答不足后升级一次 Agent 并复用证据。"""
+        from services.llm import Generation
+        from services.rag.generation import AnswerDraft
+
+        class UpgradeManager:
+            def __init__(self):
+                self.structured_calls = 0
+                self.settings = SimpleNamespace(select=lambda mid: SimpleNamespace(
+                    id='agnes-flash', capabilities=SimpleNamespace(tools=True, structured_output=True,
+                                                                   context_window=8192),
+                    max_output_tokens=2048))
+
+            async def tool_call(self, messages, tools, model_id=None):
+                return Generation('agnes-flash', 'r', '', {'input_tokens': 10, 'output_tokens': 5,
+                                                           'total_tokens': 15}, 'actual', None,
+                                  ({'name': 'search_news', 'args': {'query': '大石峡 合同金额'}},))
+
+            async def structured(self, messages, schema, model_id=None):
+                self.structured_calls += 1
+                if self.structured_calls == 1:
+                    parsed = AnswerDraft(status='insufficient', answer='证据不足')
+                else:
+                    parsed = AnswerDraft(status='complete', answer='未披露合同金额 [E1]')
+                return Generation('agnes-flash', 'r', 'ok', {'input_tokens': 10, 'output_tokens': 5,
+                                                             'total_tokens': 15}, 'actual', parsed, ())
+
+        manager = UpgradeManager()
+        service = AgentService(self.sessions, manager, self.search, self.source, model_id='agnes-flash')
+        async with self.sessions.begin() as session:
+            from models.users import User
+            user = User(username='agent-upgrade-' + uuid4().hex[:8], password='x',
+                        phone=str(100000 + uuid4().int % 900000))
+            session.add(user); await session.flush(); user_id = user.id
+        from crud import users as user_crud
+        async with self.sessions.begin() as session:
+            token = await user_crud.create_token(session, user_id)
+        conversation = await service.store.create(user_id, 'agent-upgrade', 'agnes-flash')
+        result = await service.answer(token, conversation,
+                                      {'question': '大石峡水利枢纽的合同金额详情有哪些', 'mode': 'auto'})
+        self.assertEqual(result.get('route'), 'agent')
+        self.assertEqual(result.get('route_reason'), 'evidence_gap_with_feasible_direction')
+        self.assertTrue(result.get('tool_trace'))
+
     async def test_service_agent_route_commits_answer(self):
         manager = _manager([[{'name': 'search_news', 'args': {'query': '大石峡最大坝高'}}], []],
                            answer='最大坝高247米 [E1]')
