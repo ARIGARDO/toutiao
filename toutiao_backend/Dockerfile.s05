@@ -1,10 +1,10 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 APP_DEBUG=False
 WORKDIR /app
-COPY requirements.txt requirements-s01-retrieval.txt requirements-s05.txt constraints-s01.txt ./
+COPY requirements.txt requirements-s01-retrieval.txt requirements-s05.txt requirements-s06.txt constraints-s01.txt ./
 # PyPI's Linux torch build pulls CUDA; select the matching official CPU wheel first.
 RUN python -m pip install --no-cache-dir --no-deps --index-url https://download.pytorch.org/whl/cpu 'torch==2.15.0+cpu' \
-    && python -m pip install --no-cache-dir -r requirements-s05.txt
+    && python -m pip install --no-cache-dir -r requirements-s06.txt
 COPY cache ./cache
 COPY config ./config
 COPY crud ./crud
