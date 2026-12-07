@@ -66,9 +66,9 @@ class User(Base):
         default="这个人很懒，什么都没留下"
     )
 
-    phone : Mapped[str] = mapped_column(
+    phone : Mapped[Optional[str]] = mapped_column(
         String(20),
-        nullable=False,
+        nullable=True,
         unique=True,
         comment="联系电话"
     )
