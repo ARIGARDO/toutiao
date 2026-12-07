@@ -276,6 +276,7 @@ class AgentService:
                                                    [], request_id=request_id, trace=outcome.tool_trace)
         return {'status': status, 'answer': outcome.answer, 'citations': outcome.citations,
                 'route': 'agent', 'route_reason': decision.reason, 'tool_trace': outcome.tool_trace,
+                'error_code': outcome.error,
                 'budget': outcome.budget, 'usage': {'input_tokens': outcome.budget.get('input_tokens', 0),
                                                    'output_tokens': outcome.budget.get('output_tokens', 0),
                                                    'total_tokens': outcome.budget.get('input_tokens', 0)

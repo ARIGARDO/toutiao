@@ -225,6 +225,20 @@ async def list_conversations(user:User=Depends(ai_user)):
                                    'created_at':r.created_at.isoformat()+'Z'} for r in rows]}
 
 
+@router.delete('/conversations')
+async def clear_conversations(user:User=Depends(ai_user)):
+    store=ConversationStore(AsyncSessionLocal)
+    try:
+        if await store.active_requests(user.id):
+            raise HTTPException(409,'有正在生成的回答，请先停止后再清空历史')
+        deleted=await store.clear_all(user.id)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(500,'清空历史失败，请稍后重试') from None
+    return {'deleted':deleted}
+
+
 @router.get('/conversations/{conversation_id}')
 async def read_conversation(conversation_id:str,user:User=Depends(ai_user)):
     try:

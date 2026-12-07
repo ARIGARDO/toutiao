@@ -283,6 +283,23 @@ class ConversationStore:
                            'source_status':status,'position_status':'known' if row.source_spans is not None else 'unknown'})
         return result
 
+    async def active_requests(self, user_id):
+        from models.chat_request import ChatRequestState
+        async with self.sessions() as session:
+            rows=(await session.execute(select(ChatRequestState.id).where(
+                ChatRequestState.user_id==_id(user_id),
+                ChatRequestState.status.in_(['pending','generating'])))).scalars().all()
+            return len(rows)
+
+    async def clear_all(self, user_id):
+        _id(user_id)
+        async with self.sessions.begin() as session:
+            rows=(await session.execute(select(Conversation).where(
+                Conversation.user_id==user_id).with_for_update())).scalars().all()
+            for row in rows:
+                await session.delete(row)
+            return len(rows)
+
     async def remove(self, user_id, conversation_id):
         async with self.sessions.begin() as session:
             row = await self._owned(session, user_id, conversation_id, lock=True)

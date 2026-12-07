@@ -197,6 +197,11 @@ class AgentRunner:
         if not budget.answer_available():
             return {'status': 'budget_exhausted', 'answer': '', 'citations': [],
                     'error': 'final_answer_reserve_exhausted', 'next': END}
+        try:
+            budget.check_time()
+        except BudgetExhausted as error:
+            return {'status': 'budget_exhausted', 'answer': '', 'citations': [],
+                    'error': error.reason, 'next': END}
         criteria = None
         try:
             remaining = budget.max_tokens - (budget.input_tokens + budget.output_tokens)
@@ -217,11 +222,12 @@ class AgentRunner:
                 except BudgetExhausted:
                     pass
             status = result.get('status') if result.get('status') in {
-                'complete', 'partial', 'insufficient', 'service_error'} else 'error'
+                'complete', 'partial', 'insufficient', 'service_error', 'budget_exhausted'} else 'error'
             if status == 'complete' and state.get('status') == 'budget_exhausted':
                 status = 'partial'
             return {'status': status, 'answer': result.get('answer', ''),
-                    'citations': result.get('citations', []), 'next': END}
+                    'citations': result.get('citations', []), 'error': result.get('error_code'),
+                    'next': END}
         except Exception:
             return {'status': 'error', 'answer': '', 'citations': [], 'error': 'answer_generation_failed',
                     'next': END}

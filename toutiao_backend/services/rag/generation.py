@@ -137,6 +137,7 @@ class GenerationService:
         if counted.tokens+schema+actual_output_reserve+safety_tokens>limit:
             raise ValueError('generation input exceeds application budget')
         raw=''
+        emitted=''
         try:
             if on_delta is None:
                 generated=await self.manager.structured(messages,AnswerDraft,model_id=model_id)
@@ -169,12 +170,22 @@ class GenerationService:
             errors=(error.errors(include_input=False,include_context=False,include_url=False)
                     if isinstance(error,ValidationError) else [])
             detail=errors[0]['type'] if errors else 'not_available'
-            logger.warning('answer generation failed category=%s validation=%s',type(error).__name__,detail)
+            code=getattr(error,'code','') or ('budget_exhausted' if 'budget' in str(error).lower() else '')
+            logger.warning('answer generation failed category=%s validation=%s code=%s',
+                           type(error).__name__,detail,code)
             if on_delta is not None and isinstance(error,ValidationError) and detail=='json_invalid':
                 value=raw.strip()
                 logger.warning('answer stream shape empty=%s fenced=%s object_start=%s object_end=%s',
                                not value,value.startswith('```'),value.startswith('{'),value.endswith('}'))
-            return {'status':'service_error','answer':'','citations':[],
+            if emitted:
+                # Preserve the streamed-but-unvalidated text as an explicitly partial answer;
+                # do not expose citation markers that were not validated against the registry.
+                partial=re.sub(r'\[E[1-9]\d*\]', '', emitted)
+                return {'status':'partial','answer':plain_output(partial),'citations':[],
+                        'invalid_citations':[],'partial':True,'error_code':code or 'stream_interrupted',
+                        'render_as':'text','semantic_verification':'not_performed'}
+            status='budget_exhausted' if code=='budget_exhausted' else 'service_error'
+            return {'status':status,'answer':'','citations':[],'error_code':code or 'service_error',
                     'render_as':'text','semantic_verification':'not_performed'}
         checked=registry.check(draft.answer)
         if not checked['citations']:

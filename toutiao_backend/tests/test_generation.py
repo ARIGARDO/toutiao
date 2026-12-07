@@ -71,7 +71,9 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
         async def collect(text): deltas.append(text)
         result=await GenerationService(model).answer('测试',registry(),on_delta=collect)
         self.assertEqual(deltas,['伪造[E1]'])
-        self.assertEqual(result['status'],'service_error')
+        # A streamed prefix is preserved as partial text, but unvalidated markers are removed.
+        self.assertEqual(result['status'],'partial')
+        self.assertEqual(result['answer'],'伪造')
         self.assertEqual(result['citations'],[])
         self.assertEqual(closed,[True])
 
