@@ -89,42 +89,67 @@ class UpgradeTests(unittest.TestCase):
 
 
 class ServiceUpgradeBranchTests(unittest.IsolatedAsyncioTestCase):
-    """验证 AgentService 在 R-01 判定升级时走 Agent 而不是继续 RAG。"""
+    """验证 _answer_rag 在 R-01 判定升级时走 Agent、否则提交 RAG 回答。"""
+
+    def _service(self):
+        from unittest.mock import AsyncMock
+        from services.agent.service import AgentService
+        service = AgentService.__new__(AgentService)
+        service.model_id = 'agnes-flash'
+        service.manager = type('M', (), {'settings': type('S', (), {'select': lambda self, mid: type(
+            'C', (), {'id': 'agnes-flash'})()})()})()
+        service.store = type('Store', (), {'begin_turn': AsyncMock(return_value={
+            'message_id': 'm', 'revision': 1, 'model_id': 'agnes-flash'}),
+            'commit_answer': AsyncMock(return_value={'message_id': 'm', 'answer_version_id': 'v'})})()
+        service.memory = type('Mem', (), {'prepare': AsyncMock(return_value=None)})()
+        service.search = type('Search', (), {'retrieval': type('R', (), {'validator': object()})()})()
+        return service
 
     async def test_upgrade_branch_calls_agent(self):
         from unittest.mock import AsyncMock, patch
-        from services.agent.service import AgentService
-
-        service = AgentService.__new__(AgentService)
-        service.model_id = 'agnes-flash'
+        from services.agent.service import AgentTaskRequest
+        from services.agent.budget import TaskBudget
         from services.agent.routing import RouteDecision
-        service.router = type('R', (), {'decide': AsyncMock(return_value=RouteDecision('rag', 'rule', 'r'))})()
-        service.search = type('S', (), {'search': AsyncMock(return_value={
-            'status': 'insufficient', 'evidence': [{'id': 'p1'}]})})()
-        service.answer_service = type('A', (), {'answer': AsyncMock(return_value={'status': 'complete'})})()
-        service._authenticate = AsyncMock(return_value=type('U', (), {'id': 1})())
+        from datetime import datetime, timezone
+        service = self._service()
         service._answer_agent = AsyncMock(return_value={'status': 'complete', 'route': 'agent'})
-        with patch('services.agent.service.should_upgrade_after_rag', return_value=(True, 'gap')):
-            result = await service.answer('token', 'conv', {'question': '对比两篇报道', 'mode': 'auto'})
+        with patch('services.agent.service.ContextBuilder') as builder, \
+             patch('services.agent.service.EvidenceRegistry') as registry, \
+             patch('services.agent.service.GenerationService') as generation, \
+             patch('services.agent.service.should_upgrade_after_rag', return_value=(True, 'gap')):
+            builder.return_value.build = AsyncMock(return_value=['span'])
+            registry.register = AsyncMock(return_value=type('E', (), {'items': ['e']})())
+            generation.return_value.answer = AsyncMock(return_value={
+                'status': 'insufficient', 'answer': '', 'citations': []})
+            result = await service._answer_rag(
+                type('U', (), {'id': 1})(), 'conv',
+                AgentTaskRequest(question='对比两篇报道'), RouteDecision('rag', 'rule', 'r'),
+                probe={'status': 'ok', 'evidence': [{'id': 'p1'}]}, request_id=None,
+                now=datetime.now(timezone.utc), budget=TaskBudget())
         self.assertEqual(result['route'], 'agent')
         service._answer_agent.assert_awaited_once()
-        service.answer_service.answer.assert_not_called()
 
-    async def test_no_upgrade_keeps_rag(self):
+    async def test_no_upgrade_commits_rag(self):
         from unittest.mock import AsyncMock, patch
-        from services.agent.service import AgentService
-
-        service = AgentService.__new__(AgentService)
-        service.model_id = 'agnes-flash'
+        from services.agent.service import AgentTaskRequest
+        from services.agent.budget import TaskBudget
         from services.agent.routing import RouteDecision
-        service.router = type('R', (), {'decide': AsyncMock(return_value=RouteDecision('rag', 'rule', 'r'))})()
-        service.search = type('S', (), {'search': AsyncMock(return_value={
-            'status': 'complete', 'evidence': []})})()
-        service.answer_service = type('A', (), {'answer': AsyncMock(return_value={
-            'status': 'complete', 'route': 'rag'})})()
-        service._authenticate = AsyncMock(return_value=type('U', (), {'id': 1})())
+        from datetime import datetime, timezone
+        service = self._service()
         service._answer_agent = AsyncMock()
-        with patch('services.agent.service.should_upgrade_after_rag', return_value=(False, 'sufficient')):
-            result = await service.answer('token', 'conv', {'question': '简单问题', 'mode': 'auto'})
+        with patch('services.agent.service.ContextBuilder') as builder, \
+             patch('services.agent.service.EvidenceRegistry') as registry, \
+             patch('services.agent.service.GenerationService') as generation, \
+             patch('services.agent.service.should_upgrade_after_rag', return_value=(False, 'sufficient')):
+            builder.return_value.build = AsyncMock(return_value=['span'])
+            registry.register = AsyncMock(return_value=type('E', (), {'items': ['e']})())
+            generation.return_value.answer = AsyncMock(return_value={
+                'status': 'complete', 'answer': '回答 [E1]', 'citations': []})
+            result = await service._answer_rag(
+                type('U', (), {'id': 1})(), 'conv',
+                AgentTaskRequest(question='简单问题'), RouteDecision('rag', 'rule', 'r'),
+                probe={'status': 'ok', 'evidence': [{'id': 'p1'}]}, request_id=None,
+                now=datetime.now(timezone.utc), budget=TaskBudget())
         self.assertEqual(result['route'], 'rag')
         service._answer_agent.assert_not_called()
+        service.store.commit_answer.assert_awaited_once()

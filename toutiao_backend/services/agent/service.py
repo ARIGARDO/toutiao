@@ -10,7 +10,10 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, ConfigDict, Field
 
 from models.users import User
-from services.answer import AnswerRequest, AnswerService
+from services.rag.budget import ConservativeCounter, allocate_budget
+from services.rag.context import ContextBuilder
+from services.rag.evidence import EvidenceRegistry
+from services.rag.generation import GenerationService
 from services.conversations.store import ConversationStore
 from services.memory import MemoryService
 from services.rag.budget import ConservativeCounter, allocate_budget
@@ -53,7 +56,6 @@ class AgentService:
         self.store = ConversationStore(sessions)
         self.memory = MemoryService(sessions, manager)
         self.router = Router(manager, model_id=model_id)
-        self.answer_service = AnswerService(sessions, manager, search, answer_manager=manager)
         self.registry = build_default_registry(coordinator=search, source=source, sessions=sessions)
 
     async def _authenticate(self, authorization):
@@ -80,27 +82,49 @@ class AgentService:
             return await self._answer_agent(principal, conversation_id, request, decision,
                                             request_id=request_id, now=now, budget=budget,
                                             initial_evidence=[])
-        # RAG 路线：先用检索证据判断是否满足 R-01 升级条件（不生成、不输出答案）
+        # RAG 路线：先完成一次标准 RAG（检索→证据→生成），仅在未产生有效回答且满足 R-01 时升级
         probe = await self.search.search(request.question, now=now, mode='hybrid_rerank', top_k=5,
                                          news_id=request.news_id, category_id=request.category_id,
                                          rewrite=False, model_id=self.model_id)
-        upgrade, reason = should_upgrade_after_rag(
-            mode=request.mode, rag_result=probe, question=request.question,
-            upgrade_used=False, has_budget=budget.answer_available())
-        if upgrade:
-            decision = type(decision)(route='agent', source='r01_upgrade', reason=reason)
-            return await self._answer_agent(principal, conversation_id, request, decision,
-                                            request_id=request_id, now=now, budget=budget,
-                                            initial_evidence=probe.get('evidence') or [])
-        result = await self.answer_service.answer(authorization, conversation_id,
-                                                  {'question': request.question,
-                                                   'news_id': request.news_id,
-                                                   'category_id': request.category_id,
-                                                   'rewrite': False},
-                                                  request_id=request_id)
-        result['route'] = 'rag'
-        result['route_reason'] = decision.reason
-        return result
+        return await self._answer_rag(principal, conversation_id, request, decision, probe=probe,
+                                      request_id=request_id, now=now, budget=budget)
+
+    async def _answer_rag(self, principal, conversation_id, request, decision, *, probe, request_id, now, budget):
+        turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
+                                           self.manager.settings, request_scope=request.model_dump())
+        memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
+                                           exclude_message_id=turn['message_id'])
+        evidence = probe.get('evidence') or []
+        result = {'status': 'insufficient', 'answer': '', 'citations': []}
+        if probe.get('status') == 'ok' and evidence:
+            try:
+                spans = await ContextBuilder(self.search.retrieval.validator).build(evidence, budget=3072)
+                registry = await EvidenceRegistry.register(self.search.retrieval.validator, spans, budget=3072)
+                if registry.items:
+                    result = await GenerationService(self.manager).answer(
+                        request.question, registry, memory=memory, model_id=self.model_id)
+            except Exception:
+                result = {'status': 'service_error', 'answer': '', 'citations': []}
+        if result.get('status') == 'insufficient':
+            upgrade, reason = should_upgrade_after_rag(
+                mode=request.mode, rag_result={'status': 'insufficient', 'evidence': evidence},
+                question=request.question, upgrade_used=False, has_budget=budget.answer_available())
+            if upgrade:
+                from .routing import RouteDecision
+                decision = RouteDecision('agent', 'r01_upgrade', reason)
+                return await self._answer_agent(principal, conversation_id, request, decision,
+                                                request_id=request_id, now=now, budget=budget,
+                                                initial_evidence=evidence, turn=turn, memory=memory)
+        if result.get('status') in {'complete', 'partial'} and result.get('answer'):
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn, result['answer'],
+                                                   result.get('citations') or [], request_id=request_id)
+        else:
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn,
+                                                   result.get('answer') or '证据不足，未能生成回答。', [],
+                                                   request_id=request_id)
+        return {'status': result.get('status'), 'answer': result.get('answer', ''),
+                'citations': result.get('citations') or [], 'route': 'rag',
+                'route_reason': decision.reason, **saved}
 
     async def _answer_stats(self, principal, conversation_id, request, decision, *, request_id, now):
         turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
@@ -124,11 +148,13 @@ class AgentService:
                 'route_reason': decision.reason, 'statistics': result.data, **saved}
 
     async def _answer_agent(self, principal, conversation_id, request, decision, *, request_id, now,
-                            budget, initial_evidence):
-        turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
-                                           self.manager.settings, request_scope=request.model_dump())
-        memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
-                                           exclude_message_id=turn['message_id'])
+                            budget, initial_evidence, turn=None, memory=None):
+        if turn is None:
+            turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
+                                               self.manager.settings, request_scope=request.model_dump())
+        if memory is None:
+            memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
+                                               exclude_message_id=turn['message_id'])
         runner = AgentRunner(manager=self.manager, registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, now=now, memory=memory)
