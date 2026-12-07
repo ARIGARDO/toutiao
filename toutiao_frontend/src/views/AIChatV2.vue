@@ -46,11 +46,11 @@
 
     <main class="pc-main">
       <header class="pc-topbar">
-        <button class="pc-icon-btn mobile-only" title="历史会话" @click="drawerOpen=true">
+        <button class="pc-icon-btn" title="历史会话" @click="drawerOpen=true">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
         </button>
         <div class="pc-topbar-title">{{ activeSession ? activeSession.title : '新对话' }}</div>
-        <button class="pc-icon-btn mobile-only pc-new-btn" title="新建会话" @click="newChat">
+        <button class="pc-icon-btn pc-new-btn" title="新建会话" @click="newChat">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
         </button>
       </header>
@@ -372,8 +372,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 
 <style scoped>
 .pc-root{display:flex;height:100vh;background:#fff;color:#1f2328;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
-.pc-sidebar{width:268px;flex:0 0 268px;background:#f7f7f8;border-right:1px solid #ececee;display:flex;flex-direction:column;padding:12px;box-sizing:border-box;transition:width .18s ease,flex-basis .18s ease}
-.pc-sidebar.collapsed{width:64px;flex-basis:64px;align-items:center;padding:12px 8px}
+.pc-sidebar{position:fixed;left:0;top:0;bottom:0;z-index:30;width:280px;background:#f7f7f8;border-right:1px solid #ececee;display:flex;flex-direction:column;padding:12px;box-sizing:border-box;transform:translateX(-100%);transition:transform .2s ease}
+.pc-sidebar.mobile-open{transform:translateX(0)}
 .pc-sidebar-head{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 12px}
 .pc-brand{display:flex;align-items:center;gap:8px}
 .pc-brand-mark{width:28px;height:28px;border-radius:8px;background:#1f2328;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;font-weight:600}
@@ -460,12 +460,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .markdown-body :deep(pre){background:#f7f7f8;border-radius:10px;padding:12px;overflow-x:auto}
 .markdown-body :deep(.cite){display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:2px;border-radius:5px;background:#eef3f8;color:#4f7ea8;font-size:10px;font-weight:600;vertical-align:super;line-height:1}
 .mobile-only{display:none}
-.pc-drawer-mask{display:none}
+.pc-drawer-mask{display:block;position:fixed;inset:0;background:rgba(0,0,0,.28);z-index:20}
 @media (max-width:759px){
-  .pc-sidebar{position:fixed;left:0;top:0;bottom:0;z-index:30;transform:translateX(-100%);width:280px;flex-basis:280px;transition:transform .2s ease}
-  .pc-sidebar.mobile-open{transform:translateX(0)}
-  .pc-drawer-mask{display:block;position:fixed;inset:0;background:rgba(0,0,0,.28);z-index:20}
-  .mobile-only{display:flex}
   .pc-scroll{padding:20px 14px 12px}
   .pc-welcome{padding-top:8vh}
   .pc-welcome h1{font-size:22px}
