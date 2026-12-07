@@ -128,6 +128,9 @@
         </div>
       </div>
 
+      <button v-if="!autoFollow && messages.length" class="pc-scroll-bottom" title="回到底部" @click="jumpToBottom">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </button>
       <div class="pc-composer-wrap">
         <div class="pc-composer">
           <textarea ref="inputEl" v-model="input" rows="1" placeholder="给新闻助手发送消息…"
@@ -221,15 +224,29 @@ function renderMarkdown(text, streaming) {
     return DOMPurify.sanitize(marked.parse(value, { gfm: true, breaks: true }), { USE_PROFILES: { html: true } });
   } catch (e) { return ''; }
 }
+const FOLLOW_THRESHOLD = 80;
+let scrollFrame = null;
 function onScroll() {
   const el = scrollEl.value;
   if (!el) return;
-  autoFollow.value = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+  autoFollow.value = distance <= FOLLOW_THRESHOLD;
+  if (autoFollow.value) {
+    const button = document.querySelector('.pc-scroll-bottom');
+    if (button) button.blur();
+  }
 }
-function scrollToBottom(force = false) {
-  if (!scrollEl.value) return;
-  if (force || autoFollow.value) scrollEl.value.scrollTop = scrollEl.value.scrollHeight;
+function scheduleScroll(force = false) {
+  if (force) autoFollow.value = true;
+  if (!autoFollow.value || scrollFrame !== null) return;
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = null;
+    const el = scrollEl.value;
+    if (el && autoFollow.value) el.scrollTop = el.scrollHeight;
+  });
 }
+function scrollToBottom(force = false) { scheduleScroll(force); }
+function jumpToBottom() { autoFollow.value = true; scrollToBottom(true); }
 function autoGrow() {
   const el = inputEl.value; if (!el) return;
   el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 180) + 'px';
@@ -257,7 +274,7 @@ async function loadHistory(id) {
       tools: (item.trace || []).map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', detail: t.summary || '' })),
       toolsOpen: false,
     }));
-    nextTick(scrollToBottom);
+    nextTick(() => scrollToBottom(true));
   } catch (error) { showToast(error.message); }
 }
 function selectSession(id) { conversationId.value = id; drawerOpen.value = false; menuSession.value = ''; loadHistory(id); }
@@ -323,6 +340,7 @@ async function run(question, regenerate = false, reuseUser = false) {
           current.content += data.text || '';
           markStep(current, 'retrieval', 'done');
           if (!current.tools.some(t => t.tool === 'answer')) current.tools.push({ tool: 'answer', label: '生成回答', status: 'running', detail: '' });
+          nextTick(() => scheduleScroll());
           maybeRefreshTitle();
         }
         if (event === 'status' && data.state === 'generating') {
@@ -349,6 +367,7 @@ async function run(question, regenerate = false, reuseUser = false) {
           markStep(current, 'retrieval', 'done');
           current.tools.push({ tool: data.tool, label: toolLabel(data.tool), status: 'running', detail: '' });
           current.toolsOpen = true;
+          nextTick(() => scheduleScroll());
         }
         if (event === 'tool_result') {
           const target = [...current.tools].reverse().find(t => t.tool === data.tool && t.status === 'running');
@@ -487,6 +506,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-actions button{border:none;background:transparent;color:#9aa0a6;width:28px;height:28px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .pc-actions button:hover{background:#f4f4f5;color:#3c4043}
 
+.pc-scroll-bottom{position:absolute;bottom:86px;left:50%;transform:translateX(-50%);width:34px;height:34px;border-radius:50%;border:1px solid #e5e7eb;background:#fff;color:#6b7280;box-shadow:0 4px 14px rgba(0,0,0,.12);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:8}
+.pc-main{position:relative}
 .pc-notice{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#9a6b3f;background:#fbf7f1;border-radius:8px;padding:7px 10px}
 .pc-notice button{border:none;background:transparent;color:#4f7ea8;font-size:12px;cursor:pointer;padding:0}
 .pc-trace{margin-bottom:10px}
