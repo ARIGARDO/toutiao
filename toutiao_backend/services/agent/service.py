@@ -1,0 +1,153 @@
+"""S06 Agent 服务入口：认证、路由、统计直连、RAG 复用与 Agent 执行、会话提交。
+
+不接正式 UI；通过独立入口（脚本/测试）调用。所有模型与工具调用共享任务预算，
+最终回答仍复用一期证据注册与引用校验。
+"""
+import asyncio
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from models.users import User
+from services.answer import AnswerRequest, AnswerService
+from services.conversations.store import ConversationStore
+from services.memory import MemoryService
+from services.rag.budget import ConservativeCounter, allocate_budget
+from services.rag.generation import SYSTEM as ANSWER_SYSTEM, AnswerDraft
+from utils.auth import get_current_user
+
+from .budget import BudgetExhausted, TaskBudget
+from .graph import AgentOutcome, AgentRunner
+from .routing import Router, should_upgrade_after_rag
+from .tools import NewsStatsArgs, ToolContext, build_default_registry
+
+
+class AgentTaskRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    question: str = Field(min_length=1, max_length=4096)
+    news_id: int | None = Field(default=None, gt=0)
+    category_id: int | None = Field(default=None, gt=0)
+    mode: str = Field(default='auto', pattern=r'^(auto|manual)$')
+
+
+def parse_stats_args(question, *, category_id=None):
+    if '浏览量' in question:
+        metric = 'views_total'
+    elif '分类' in question or '各分类' in question:
+        metric = 'category_count'
+    elif '每月' in question or '按月' in question:
+        metric = 'publish_by_month'
+    else:
+        metric = 'news_count'
+    return NewsStatsArgs(metric=metric, category_id=category_id)
+
+
+class AgentService:
+    def __init__(self, sessions, manager, search, source, *, model_id='agnes-flash'):
+        self.sessions = sessions
+        self.manager = manager
+        self.search = search
+        self.source = source
+        self.model_id = model_id
+        self.store = ConversationStore(sessions)
+        self.memory = MemoryService(sessions, manager)
+        self.router = Router(manager, model_id=model_id)
+        self.answer_service = AnswerService(sessions, manager, search, answer_manager=manager)
+        self.registry = build_default_registry(coordinator=search, source=source, sessions=sessions)
+
+    async def _authenticate(self, authorization):
+        if not isinstance(authorization, str) or not authorization.strip():
+            raise PermissionError('authorization required')
+        async with self.sessions() as session:
+            principal = await get_current_user(authorization=authorization, db=session)
+        if not isinstance(principal, User) or type(principal.id) is not int or principal.id <= 0:
+            raise PermissionError('authenticated principal required')
+        return principal
+
+    async def answer(self, authorization, conversation_id, request, *, request_id=None, now=None):
+        principal = await self._authenticate(authorization)
+        request = AgentTaskRequest.model_validate(request)
+        now = now or datetime.now(ZoneInfo('Asia/Shanghai'))
+        budget = TaskBudget()
+        decision = await self.router.decide(request.question, news_id=request.news_id,
+                                           category_id=request.category_id, mode=request.mode,
+                                           budget=budget)
+        if decision.route == 'stats' and request.news_id is None:
+            return await self._answer_stats(principal, conversation_id, request, decision,
+                                            request_id=request_id, now=now)
+        if decision.route == 'agent':
+            return await self._answer_agent(principal, conversation_id, request, decision,
+                                            request_id=request_id, now=now, budget=budget,
+                                            initial_evidence=[])
+        # RAG 路线：先用检索证据判断是否满足 R-01 升级条件（不生成、不输出答案）
+        probe = await self.search.search(request.question, now=now, mode='hybrid_rerank', top_k=5,
+                                         news_id=request.news_id, category_id=request.category_id,
+                                         rewrite=False, model_id=self.model_id)
+        upgrade, reason = should_upgrade_after_rag(
+            mode=request.mode, rag_result=probe, question=request.question,
+            upgrade_used=False, has_budget=budget.answer_available())
+        if upgrade:
+            decision = type(decision)(route='agent', source='r01_upgrade', reason=reason)
+            return await self._answer_agent(principal, conversation_id, request, decision,
+                                            request_id=request_id, now=now, budget=budget,
+                                            initial_evidence=probe.get('evidence') or [])
+        result = await self.answer_service.answer(authorization, conversation_id,
+                                                  {'question': request.question,
+                                                   'news_id': request.news_id,
+                                                   'category_id': request.category_id,
+                                                   'rewrite': False},
+                                                  request_id=request_id)
+        result['route'] = 'rag'
+        result['route_reason'] = decision.reason
+        return result
+
+    async def _answer_stats(self, principal, conversation_id, request, decision, *, request_id, now):
+        turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
+                                           self.manager.settings, request_scope=request.model_dump())
+        args = parse_stats_args(request.question, category_id=request.category_id)
+        ctx = ToolContext(user_id=principal.id, news_id=request.news_id, category_id=request.category_id)
+        result = await self.registry.execute('news_stats', args.model_dump(), ctx, now=now)
+        if result.status != 'ok':
+            answer = '统计服务暂不可用，请稍后重试。' if result.status == 'error' else '当前范围不支持该统计请求。'
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
+                                                   request_id=request_id)
+            return {'status': 'insufficient', 'answer': answer, 'citations': [],
+                    'route': 'stats', 'route_reason': decision.reason, 'tool_status': result.status,
+                    **saved}
+        data = result.data.get('result')
+        answer = '统计结果：%s。口径：%s。查询时间：%s。%s' % (
+            data, result.data.get('criteria'), result.data.get('queried_at'), result.data.get('note'))
+        saved = await self.store.commit_answer(principal.id, conversation_id, turn, answer, [],
+                                               request_id=request_id)
+        return {'status': 'complete', 'answer': answer, 'citations': [], 'route': 'stats',
+                'route_reason': decision.reason, 'statistics': result.data, **saved}
+
+    async def _answer_agent(self, principal, conversation_id, request, decision, *, request_id, now,
+                            budget, initial_evidence):
+        turn = await self.store.begin_turn(principal.id, conversation_id, request.question,
+                                           self.manager.settings, request_scope=request.model_dump())
+        memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
+                                           exclude_message_id=turn['message_id'])
+        runner = AgentRunner(manager=self.manager, registry=self.registry,
+                             indexer=self.search.retrieval.validator, model_id=self.model_id,
+                             budget=budget, now=now, memory=memory)
+        outcome: AgentOutcome = await runner.run(question=request.question, user_id=principal.id,
+                                                 news_id=request.news_id,
+                                                 category_id=request.category_id, mode=request.mode)
+        if outcome.evidence and not initial_evidence:
+            pass
+        status = outcome.status
+        if status in {'complete', 'partial'} and outcome.answer:
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn,
+                                                   outcome.answer, outcome.citations,
+                                                   request_id=request_id)
+        else:
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn,
+                                                   outcome.answer or '证据不足或任务提前终止，未能生成完整回答。',
+                                                   [], request_id=request_id)
+            if status == 'error':
+                status = 'service_error'
+        return {'status': status, 'answer': outcome.answer, 'citations': outcome.citations,
+                'route': 'agent', 'route_reason': decision.reason, 'tool_trace': outcome.tool_trace,
+                'budget': outcome.budget, 'error': outcome.error, **saved}
