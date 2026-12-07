@@ -38,6 +38,7 @@
         <div v-if="!conversations.length" class="pc-session-empty">暂无历史会话</div>
       </div>
 
+      <button v-if="!sidebarCollapsed" class="pc-clear-history" @click="clearHistory">清空历史记录</button>
       <div v-if="!sidebarCollapsed" class="pc-sidebar-foot">
         <div class="pc-user-dot"></div>
         <span>我的账户</span>
@@ -61,6 +62,10 @@
             <div class="pc-welcome-mark">AI</div>
             <h1>有什么新闻想了解？</h1>
             <p>可以直接提问，也可以从下面的话题开始。</p>
+            <div class="pc-example-head">
+              <span>试试这样问</span>
+              <button class="pc-refresh" @click="refreshExamples">换一换</button>
+            </div>
             <div class="pc-examples">
               <button v-for="example in examples" :key="example" class="pc-example" @click="fillExample(example)">
                 {{ example }}
@@ -161,6 +166,7 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import TabBar from '../components/TabBar.vue';
 import { aiRequest, streamChat } from '../services/ai.js';
+import { pickRecommendations } from '../data/recommendations.js';
 import { useUserStore } from '../store/user';
 
 const route = useRoute(), router = useRouter(), user = useUserStore();
@@ -179,11 +185,7 @@ const conversations = ref([]);
 const conversationId = ref('');
 const messages = ref([]);
 const menuSession = ref('');
-const examples = [
-  '通信技术试验卫星十一号由哪种火箭发射？',
-  '对比大石峡和引汉济渭两个工程的关键数据',
-  '2024 年春节假期旅游数据如何？',
-];
+const examples = ref(pickRecommendations(3));
 const contextNewsId = computed(() => {
   const raw = String(route.query.news_id || '');
   const value = Number(raw);
@@ -258,6 +260,7 @@ function autoGrow() {
 function newChat() {
   stop();
   conversationId.value = ''; messages.value = []; input.value = ''; drawerOpen.value = false; autoFollow.value = true;
+  examples.value = pickRecommendations(3);
   nextTick(() => inputEl.value && inputEl.value.focus());
 }
 async function refreshConversations() {
@@ -291,6 +294,23 @@ async function renameSession(session) {
     session.title = title.trim(); menuSession.value = '';
   } catch (error) { showToast(error.message); }
 }
+async function clearHistory() {
+  if (generating.value) { showToast('请先停止当前生成，再清空历史'); return; }
+  try {
+    await showConfirmDialog({
+      title: '清空历史记录',
+      message: '将删除当前账户的全部 AI 问答会话、消息、回答版本和引用快照，且不可恢复。新闻原文、收藏、浏览历史及其他用户数据不受影响。',
+      confirmButtonText: '确认清空',
+      cancelButtonText: '取消',
+    });
+    const result = await aiRequest('/conversations', token(), { method: 'DELETE' });
+    conversations.value = []; conversationId.value = ''; messages.value = [];
+    examples.value = pickRecommendations(3);
+    showToast(`已清空 ${result?.deleted ?? 0} 个会话`);
+  } catch (error) {
+    if (error !== 'cancel') showToast(error.message || '清空历史失败');
+  }
+}
 async function deleteSession(session) {
   try {
     await showConfirmDialog({ title: '删除会话', message: '删除后将无法恢复，确定删除？' });
@@ -299,6 +319,9 @@ async function deleteSession(session) {
     if (conversationId.value === session.id) { conversationId.value = ''; messages.value = []; }
   } catch (error) { if (error !== 'cancel') showToast(error.message || '删除失败'); }
   menuSession.value = '';
+}
+function refreshExamples() {
+  examples.value = pickRecommendations(3, examples.value);
 }
 function fillExample(example) { input.value = example; nextTick(() => { autoGrow(); inputEl.value && inputEl.value.focus(); }); }
 
@@ -391,7 +414,7 @@ async function run(question, regenerate = false, reuseUser = false) {
           const result = data.result || {};
           if (result.citations && result.citations.length) {
             const retrieval = current.tools.find(t => t.tool === 'retrieval');
-            if (retrieval) retrieval.detail = `引用 ${result.citations.length} 条`;
+            if (retrieval) retrieval.summary = `引用 ${result.citations.length} 条`;
           }
           current.toolsOpen = false;
           if (result.status === 'complete' || result.status === 'partial') {
@@ -401,10 +424,10 @@ async function run(question, regenerate = false, reuseUser = false) {
             if (result.tool_trace && result.tool_trace.length) {
               current.tools = result.tool_trace.map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: traceStatus(t.status), summary: t.summary || '', detailFull: t.summary || '', expanded: false }));
             }
-            if (result.status === 'partial') current.notice = '部分问题缺少证据';
+            if (result.status === 'partial') current.notice = '部分问题缺少证据，已保留有依据的内容。';
           } else {
-            current.content = result.answer || '';
-            current.notice = statusNotice(result.status);
+            if (result.answer) current.content = result.answer;
+            current.notice = statusNotice(result.status, result.error || result.error_code);
           }
         }
       }, abortController.signal, regenerate);
@@ -426,7 +449,7 @@ function traceStatus(status) {
   if (status === 'duplicate' || status === 'skipped') return 'skipped';
   return 'error';
 }
-function statusNotice(status) {
+function statusNotice(status, code = '') {
   return ({
     insufficient: '没有找到足够的依据，请补充更具体的问题或换个问法。',
     service_error: '生成服务暂时不可用，请稍后重试。',
@@ -434,7 +457,14 @@ function statusNotice(status) {
     partial: '部分问题缺少证据，已保留有依据的内容。',
     timeout: '生成超时，请稍后重试。',
     cancelled: '已停止生成。',
-  })[status] || '生成未完成，请稍后重试。';
+  })[code || status] || ({
+    rate_limit: '请求过于频繁，请稍后重试。',
+    unavailable: '网络或模型服务暂时不可用，请稍后重试。',
+    timeout: '生成超时，请稍后重试。',
+    authentication: '模型服务鉴权异常，请联系管理员。',
+    invalid_response: '模型返回格式异常，请重试。',
+    provider_error: '模型服务暂时不可用，请稍后重试。',
+  }[code]) || '生成未完成，请稍后重试。';
 }
 function runningLabel(message) {
   const running = (message.tools || []).find(t => t.status === 'running');
@@ -506,6 +536,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-menu button:hover{background:#f4f4f5}
 .pc-menu button.danger{color:#c0392b}
 .pc-session-empty{color:#9aa0a6;font-size:12px;padding:12px 8px}
+.pc-clear-history{margin:8px 4px;border:none;background:transparent;color:#8b9198;font-size:12px;text-align:left;padding:8px;border-radius:8px;cursor:pointer}
+.pc-clear-history:hover{background:#ececee;color:#c0392b}
 .pc-sidebar-foot{display:flex;align-items:center;gap:8px;font-size:12px;color:#6b7280;padding:10px 6px;border-top:1px solid #ececee}
 .pc-user-dot{width:22px;height:22px;border-radius:50%;background:#dfe3e8}
 .pc-main{flex:1;display:flex;flex-direction:column;min-width:0;background:#fff;padding-bottom:56px;box-sizing:border-box}
@@ -517,6 +549,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-welcome-mark{width:44px;height:44px;border-radius:12px;background:#1f2328;color:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 18px;font-size:15px;font-weight:600}
 .pc-welcome h1{font-size:26px;font-weight:600;margin:0 0 10px;color:#1f2328}
 .pc-welcome p{color:#6b7280;font-size:14px;margin:0 0 26px}
+.pc-example-head{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:10px;font-size:12px;color:#9aa0a6}
+.pc-refresh{border:none;background:transparent;color:#4f7ea8;font-size:12px;cursor:pointer;padding:2px 4px}
 .pc-examples{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .pc-example{border:1px solid #e5e7eb;background:#fff;color:#3c4043;font-size:13px;padding:9px 14px;border-radius:999px;cursor:pointer}
 .pc-example:hover{border-color:#c9d3dd;background:#fafafa}
@@ -524,7 +558,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-msg{display:flex;flex-direction:column}
 .pc-msg.is-user{align-items:flex-end}
 .pc-user-bubble{background:#f3f4f6;color:#1f2328;padding:10px 16px;border-radius:18px;max-width:76%;font-size:15px;line-height:1.6;white-space:pre-wrap}
-.pc-ai-body{font-size:16px;line-height:1.75;color:#1f2328}
+.pc-ai-body{font-size:15px;line-height:1.7;color:#1f2328}
 .pc-actions{display:flex;gap:4px;margin-top:8px;color:#9aa0a6}
 .pc-actions button{border:none;background:transparent;color:#9aa0a6;width:28px;height:28px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .pc-actions button:hover{background:#f4f4f5;color:#3c4043}
@@ -534,10 +568,10 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-notice{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#9a6b3f;background:#fbf7f1;border-radius:8px;padding:7px 10px}
 .pc-notice button{border:none;background:transparent;color:#4f7ea8;font-size:12px;cursor:pointer;padding:0}
 .pc-trace{margin-bottom:10px}
-.pc-trace-head{display:inline-flex;align-items:center;gap:8px;border:none;background:transparent;border-radius:6px;padding:2px 0;font-size:12px;color:#9aa0a6;cursor:pointer}
+.pc-trace-head{display:inline-flex;align-items:center;gap:8px;border:none;background:transparent;border-radius:6px;padding:2px 0;font-size:13px;color:#9aa0a6;cursor:pointer}
 .pc-trace-head:hover{color:#6b7280}
 .pc-trace-steps{margin-top:6px;padding-left:4px;display:flex;flex-direction:column;gap:6px}
-.pc-trace-step{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.5;color:#6b7280;min-width:0}
+.pc-trace-step{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.5;color:#6b7280;min-width:0}
 .pc-step-line{display:flex;align-items:center;gap:8px;min-width:0}
 .pc-step-label{flex:0 0 auto;white-space:nowrap;min-width:0;color:#6b7280}
 .pc-step-summary{font-size:12px;color:#8b9198;margin-left:21px;line-height:1.55;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
@@ -561,7 +595,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .spin{animation:spin 1s linear infinite}
 @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 .pc-sources{margin-top:10px}
-.pc-sources-head{display:inline-flex;align-items:center;gap:6px;border:none;background:transparent;color:#6b7280;font-size:12px;cursor:pointer;padding:4px 0}
+.pc-sources-head{display:inline-flex;align-items:center;gap:6px;border:none;background:transparent;color:#6b7280;font-size:13px;cursor:pointer;padding:4px 0}
 .pc-source-list{margin-top:6px;display:flex;flex-direction:column;gap:6px}
 .pc-source{display:flex;align-items:center;gap:8px;font-size:12px;color:#4b5563;text-decoration:none;padding:6px 8px;border-radius:8px;background:#fafafa}
 .pc-source:hover{background:#f3f4f6}
@@ -579,9 +613,12 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-send:disabled{background:#e5e7eb;color:#b0b4ba;cursor:default}
 .pc-send.stop{background:#f3f4f6;color:#1f2328}
 .pc-new-btn{border:1.5px solid #1f2328;border-radius:50%;color:#1f2328;width:30px;height:30px}
-.pc-disclaimer{max-width:780px;margin:8px auto 0;text-align:center;font-size:11px;color:#a0a4aa}
+.pc-disclaimer{max-width:780px;margin:8px auto 0;text-align:center;font-size:12px;color:#a0a4aa}
 .markdown-body :deep(p){margin:0 0 14px}
 .markdown-body :deep(h1),.markdown-body :deep(h2),.markdown-body :deep(h3){margin:18px 0 10px;font-weight:600;line-height:1.4}
+.markdown-body :deep(h1){font-size:18px}
+.markdown-body :deep(h2){font-size:16px}
+.markdown-body :deep(h3){font-size:15px}
 .markdown-body :deep(ul),.markdown-body :deep(ol){margin:0 0 14px;padding-left:22px}
 .markdown-body :deep(li){margin:4px 0}
 .markdown-body :deep(table){border-collapse:collapse;margin:12px 0 16px;width:100%;font-size:14px}

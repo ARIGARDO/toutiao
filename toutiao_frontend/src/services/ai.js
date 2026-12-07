@@ -14,7 +14,9 @@ export async function aiRequest(path, token, options = {}) {
   });
   if (!response.ok) {
     if (response.status === 401) { authExpired(); throw new Error('登录已过期，请重新登录'); }
-    throw new Error(`AI 服务请求失败（${response.status}）`);
+    let detail = '';
+    try { const payload = await response.json(); detail = payload && payload.detail ? String(payload.detail) : ''; } catch (e) { /* ignore */ }
+    throw new Error(detail || `AI 服务请求失败（${response.status}）`);
   }
   return response.status === 204 ? null : response.json();
 }
