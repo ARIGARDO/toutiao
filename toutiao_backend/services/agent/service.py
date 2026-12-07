@@ -84,9 +84,16 @@ class AgentService:
             from .routing import RouteDecision
             decision = RouteDecision(force_route, 'requested_mode', f'product_mode_{force_route}')
         else:
+            context = None
+            try:
+                snapshot = await self.memory.snapshot(principal.id, conversation_id)
+                recent = [m for m in snapshot['messages'][-4:] if m['role'] in {'user', 'assistant'}]
+                context = '\n'.join(('%s: %s' % (m['role'], m['content'][:300])) for m in recent)
+            except Exception:
+                context = None
             decision = await self.router.decide(request.question, news_id=request.news_id,
                                                category_id=request.category_id, mode=request.mode,
-                                               budget=budget)
+                                               budget=budget, context=context)
         if on_event is not None:
             await on_event('route', {'route': decision.route, 'source': decision.source,
                                      'reason': decision.reason})

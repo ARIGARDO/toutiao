@@ -78,8 +78,15 @@ async def stream_new_answer(conversation_id:str,body:ChatRequest,user:User=Depen
     if body.mode=='auto':
         try:
             agent=await runtime.get_agent()
+            context=None
+            try:
+                snapshot=await agent.memory.snapshot(user.id,conversation_id)
+                recent=[m for m in snapshot['messages'][-4:] if m['role'] in {'user','assistant'}]
+                context='\n'.join(('%s: %s' % (m['role'],m['content'][:300])) for m in recent)
+            except Exception:
+                context=None
             decision=await agent.router.decide(body.question,news_id=body.news_id,
-                                               category_id=body.category_id,mode='auto')
+                                               category_id=body.category_id,mode='auto',context=context)
         except Exception:
             raise HTTPException(503,'AI 服务不可用') from None
         use_agent=decision.route in {'agent','stats'}

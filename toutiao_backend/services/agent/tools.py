@@ -82,7 +82,7 @@ def _scope(ctx, *, news_id=None, category_id=None):
 
 class SearchNewsTool:
     name = 'search_news'
-    description = '检索新闻知识库，返回原文证据块（新闻ID、标题、发布时间、证据ID、原文片段）。query 为检索问题或关键词。'
+    description = '查找新闻内容、同类型/类似报道或内容汇总时使用。返回原文证据块（新闻ID、标题、发布时间、证据ID、原文片段）；query 应包含上一轮主题与检索目标。'
     args_model = SearchNewsArgs
 
     def __init__(self, coordinator):
@@ -168,8 +168,9 @@ class NewsDetailTool:
 
 class NewsStatsTool:
     name = 'news_stats'
-    description = ('对知识库新闻做受限统计。metric 仅允许 news_count（新闻条数）、category_count（分类分布）、'
-                   'views_total（浏览量合计）、publish_by_month（按月发布量）。返回统计口径与查询时间。')
+    description = ('仅在用户明确要求数量、分类分布、浏览量或按时间统计时使用；'
+                   '新闻内容/同类新闻汇总不要使用本工具。metric 仅允许 news_count（新闻条数）、'
+                   'category_count（分类分布）、views_total（浏览量合计）、publish_by_month（按月发布量）。')
     args_model = NewsStatsArgs
 
     def __init__(self, sessions):
