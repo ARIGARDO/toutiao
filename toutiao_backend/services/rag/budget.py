@@ -39,7 +39,7 @@ class Budget:
     exact: bool
 
 
-def allocate_budget(system, question, *, counter=None, model_capacity=None, output_tokens=2048,
+def allocate_budget(system, question, *, counter=None, model_capacity=None, output_tokens=8192,
                     safety_tokens=512, history_cap=1536, tool_schema=''):
     if not isinstance(question, str) or not question.strip():
         raise ValueError('nonempty current question required')
@@ -50,7 +50,7 @@ def allocate_budget(system, question, *, counter=None, model_capacity=None, outp
     if model_capacity is not None and (type(model_capacity) is not int or model_capacity <= 0):
         raise ValueError('invalid model capacity')
     counter = counter or ConservativeCounter()
-    limit = min(8192, model_capacity) if model_capacity is not None else 8192
+    limit = model_capacity if model_capacity is not None else 32768
     estimate = counter.messages([{'role':'system','content':system}, {'role':'user','content':question}])
     fixed = estimate.tokens
     fixed += counter.text(tool_schema)

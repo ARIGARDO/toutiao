@@ -41,7 +41,7 @@ class ChatRuntime:
             settings=load_model_settings()
             manager=ModelManager(settings)
             answer_manager=ModelManager(answer_model_settings(settings,model_id='agnes-flash',
-                                       output_tokens=2048,declared_provider_max_output=65536))
+                                       declared_provider_max_output=65536))
             stack=AsyncExitStack()
             try:
                 search=await stack.enter_async_context(open_search(config,AsyncSessionLocal,reranker_path,manager=manager))

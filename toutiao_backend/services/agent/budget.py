@@ -15,9 +15,9 @@ class TaskBudget:
     max_tool_calls: int = 8
     max_searches: int = 4
     max_seconds: float = 180.0
-    max_tokens: int = 32768
-    per_call_tokens: int = 8192
-    final_reserve_tokens: int = 2048
+    max_tokens: int = 262144
+    per_call_tokens: int = 32768
+    final_reserve_tokens: int = 8192
     decisions: int = 0
     tool_calls: int = 0
     searches: int = 0

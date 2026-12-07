@@ -35,10 +35,12 @@ SYSTEM = ('你是新闻证据助手。只根据本轮提供的证据回答新闻
           'answer 字段只输出 Markdown 正文，不要用代码块包裹整篇回答。')
 
 
-def answer_model_settings(settings, *, model_id=None, output_tokens=2048, declared_provider_max_output=None):
+def answer_model_settings(settings, *, model_id=None, output_tokens=None, declared_provider_max_output=None):
     """Create separate S04 settings without changing the S01 smoke-test configuration."""
     from config.llm_conf import ModelConfig, ModelSettings
     spec=settings.select(model_id)
+    if output_tokens is None:
+        output_tokens=spec.max_output_tokens
     if (type(output_tokens) is not int or output_tokens<=0 or
             type(declared_provider_max_output) is not int or declared_provider_max_output<=0
             or output_tokens>declared_provider_max_output):
@@ -105,12 +107,14 @@ class GenerationService:
         self.counter=counter or ConservativeCounter()
 
     async def answer(self, question, registry, *, memory=None, model_id=None, retrieval_status='ok',
-                     output_reserve=2048, safety_tokens=512, on_delta=None):
+                     output_reserve=None, safety_tokens=512, on_delta=None):
         if not isinstance(question,str) or not question.strip():
             raise ValueError('nonempty question required')
         if not isinstance(registry,EvidenceRegistry):
             raise ValueError('evidence registry required')
-        if type(output_reserve) is not int or output_reserve<=0 or type(safety_tokens) is not int or safety_tokens<0:
+        if output_reserve is not None and (type(output_reserve) is not int or output_reserve<=0):
+            raise ValueError('invalid generation budget')
+        if type(safety_tokens) is not int or safety_tokens<0:
             raise ValueError('invalid generation budget')
         if retrieval_status != 'ok':
             allowed={'no_evidence':'insufficient','out_of_coverage':'out_of_coverage',
@@ -124,7 +128,9 @@ class GenerationService:
                     'render_as':'text','semantic_verification':'not_performed'}
         spec=self.manager.settings.select(model_id)
         capacity=spec.capabilities.context_window
-        limit=min(8192,capacity) if capacity is not None else 8192
+        if output_reserve is None:
+            output_reserve=spec.max_output_tokens
+        limit=capacity if capacity is not None else 32768
         actual_output_reserve=max(output_reserve,spec.max_output_tokens)
         messages=[{'role':'system','content':SYSTEM}]
         if memory is not None:

@@ -126,7 +126,7 @@ class MemoryService:
         try:
             spec=self.manager.settings.select(snapshot['model_id'])
             capacity=spec.capabilities.context_window
-            limit=min(8192,capacity) if capacity is not None else 8192
+            limit=capacity if capacity is not None else 32768
             if self.counter.messages(prompt).tokens+spec.max_output_tokens+512>limit:
                 raise ValueError('summary input exceeds budget')
             generated=await self.manager.generate(prompt,model_id=snapshot['model_id'])

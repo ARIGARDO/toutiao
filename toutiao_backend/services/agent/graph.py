@@ -205,7 +205,7 @@ class AgentRunner:
         criteria = None
         try:
             remaining = budget.max_tokens - (budget.input_tokens + budget.output_tokens)
-            budget_for_evidence = max(0, min(3072, remaining))
+            budget_for_evidence = max(0, min(8192, remaining))
             spans = await ContextBuilder(self.indexer).build(evidence, budget=budget_for_evidence)
             registry = await EvidenceRegistry.register(self.indexer, spans, budget=budget_for_evidence)
             if not registry.items:

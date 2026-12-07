@@ -35,7 +35,7 @@ class C41ContractTests(unittest.IsolatedAsyncioTestCase):
 
     def test_allocate_budget_rejects_overflow(self):
         with self.assertRaises(ValueError):
-            allocate_budget('提示', '问' * 3000, output_tokens=2048, safety_tokens=512)
+            allocate_budget('提示', '问' * 40000, output_tokens=2048, safety_tokens=512)
 
     def test_output_settings_bound_provider_max(self):
         with self.assertRaises(ValueError):

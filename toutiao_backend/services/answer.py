@@ -70,7 +70,7 @@ class AnswerService:
     async def _run(self,principal,conversation_id,request,turn,*,now=None,regenerate=False,request_id=None,on_delta=None):
         spec=self.generator.manager.settings.select(turn['model_id'])
         capacity=spec.capabilities.context_window
-        reserve=max(2048,spec.max_output_tokens)
+        reserve=spec.max_output_tokens
         plan=allocate_budget(SYSTEM,request.question,counter=self.counter,model_capacity=capacity,
                              output_tokens=reserve,tool_schema=json.dumps(AnswerDraft.model_json_schema()))
         memory_args=({'exclude_from_sequence':turn['question_sequence'],

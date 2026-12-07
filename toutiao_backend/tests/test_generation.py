@@ -108,7 +108,7 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['invalid_citations'],['E999'])
         self.assertEqual(result['semantic_verification'],'not_performed')
         self.assertEqual(result['status_source'],'invalid_reference_guard')
-        self.assertEqual(result['output_reserved'],2048)
+        self.assertEqual(result['output_reserved'],256)
         model=manager('没有引用的推测')
         self.assertEqual((await GenerationService(model).answer('测试',registry()))['status'],'insufficient')
         model=manager('正文[E1]',capacity=1000)

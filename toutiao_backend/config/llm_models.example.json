@@ -8,7 +8,7 @@
       "model": "replace-with-provider-model-id",
       "base_url": "https://provider.example/v1",
       "api_key_env": "MODEL_API_KEY",
-      "max_output_tokens": 1024,
+      "max_output_tokens": 8192,
       "capabilities": {
         "streaming": false,
         "structured_output": false,
