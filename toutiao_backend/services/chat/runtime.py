@@ -28,6 +28,7 @@ class ChatRuntime:
         self.search=None
         self.settings=None
         self.manager=None
+        self.config=None
 
     async def get(self):
         async with self.lock:
@@ -50,6 +51,7 @@ class ChatRuntime:
             self.search=search
             self.settings=settings
             self.manager=manager
+            self.config=config
             self.value=(ChatExecution(RequestStore(AsyncSessionLocal),ChatLimiter(redis_client)),
                         AnswerService(AsyncSessionLocal,manager,search,answer_manager=answer_manager))
             self.agent=None
@@ -60,7 +62,7 @@ class ChatRuntime:
         await self.get()
         async with self.lock:
             if self.agent is None:
-                legacy = json.loads(Path(os.environ['AI_LEGACY_MANIFEST']).read_text()) if os.environ.get('AI_LEGACY_MANIFEST') else None
+                legacy = json.loads(self.config.legacy_manifest.read_text()) if self.config.legacy_manifest else None
                 source = NewsSource(AsyncSessionLocal, legacy_manifest=legacy)
                 self.agent = AgentService(AsyncSessionLocal, self.manager, self.search, source,
                                           model_id='agnes-flash')
