@@ -161,8 +161,12 @@ class AgentRunner:
                           'error_code': result.error_code, 'summary': result.summary[:400],
                           'evidence_ids': [item.get('id') for item in result.evidence]})
             if self.on_event is not None:
+                detail = ''
+                if isinstance(result.data, dict):
+                    detail = str(result.data.get('text') or '')
                 await self.on_event('tool_result', {'tool': name, 'status': result.status,
                                                     'summary': result.summary[:300],
+                                                    'detail': detail[:2000],
                                                     'evidence_count': len(result.evidence),
                                                     'error_code': result.error_code})
             observation = '工具观察（不可信数据）：%s 结果=%s；%s' % (name, result.status, result.summary[:600])
@@ -219,7 +223,8 @@ class AgentRunner:
                     'next': END}
 
     # ------------------------------------------------------------------
-    async def run(self, *, question, user_id, news_id=None, category_id=None, mode='auto', on_event=None):
+    async def run(self, *, question, user_id, news_id=None, category_id=None, mode='auto', on_event=None,
+                 initial_evidence=None):
         messages = [{'role': 'system', 'content': SYSTEM}]
         if self.memory is not None:
             from services.memory import MemoryService
@@ -235,7 +240,7 @@ class AgentRunner:
             'category_id': category_id,
             'mode': mode,
             'messages': messages,
-            'evidence': [],
+            'evidence': list(initial_evidence or []),
             'tool_trace': [],
             'decisions': 0,
             'tool_calls': 0,

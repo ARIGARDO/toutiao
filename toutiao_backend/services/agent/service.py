@@ -60,7 +60,8 @@ class AgentService:
         self.store = ConversationStore(sessions)
         self.memory = MemoryService(sessions, manager)
         self.router = Router(manager, model_id=model_id)
-        self.registry = build_default_registry(coordinator=search, source=source, sessions=sessions)
+        self.registry = build_default_registry(coordinator=search, source=source, sessions=sessions,
+                                               indexer=search.retrieval.validator)
         self.answer_service = AnswerService(sessions, manager, search, answer_manager=manager)
         self.agent_step_delay = agent_step_delay
 
@@ -242,9 +243,12 @@ class AgentService:
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, now=now, memory=memory, on_event=on_event,
                              step_delay=self.agent_step_delay, on_delta=on_delta)
+        # R-01 upgrade must carry the RAG evidence into the agent task.
+
         outcome: AgentOutcome = await runner.run(question=request.question, user_id=principal.id,
                                                  news_id=request.news_id,
-                                                 category_id=request.category_id, mode=request.mode)
+                                                 category_id=request.category_id, mode=request.mode,
+                                                 initial_evidence=initial_evidence)
         if outcome.evidence and not initial_evidence:
             pass
         status = outcome.status
@@ -253,11 +257,16 @@ class AgentService:
                                                    outcome.answer, outcome.citations,
                                                    request_id=request_id, trace=outcome.tool_trace)
         else:
-            saved = await self.store.commit_answer(principal.id, conversation_id, turn,
-                                                   outcome.answer or '证据不足或任务提前终止，未能生成完整回答。',
-                                                   [], request_id=request_id, trace=outcome.tool_trace)
             if status == 'error':
                 status = 'service_error'
+            fallback = {
+                'insufficient': '现有信息不足，请补充更具体的问题或指定新闻后重试。',
+                'budget_exhausted': '本次分析预算已用完，请稍后重试。',
+                'service_error': '生成服务暂时不可用，请稍后重试。',
+            }.get(status, '暂时无法完成回答，请补充问题后重试。')
+            saved = await self.store.commit_answer(principal.id, conversation_id, turn,
+                                                   outcome.answer or fallback,
+                                                   [], request_id=request_id, trace=outcome.tool_trace)
         return {'status': status, 'answer': outcome.answer, 'citations': outcome.citations,
                 'route': 'agent', 'route_reason': decision.reason, 'tool_trace': outcome.tool_trace,
                 'budget': outcome.budget, 'usage': {'input_tokens': outcome.budget.get('input_tokens', 0),

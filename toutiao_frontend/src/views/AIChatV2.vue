@@ -84,13 +84,17 @@
                   </button>
                   <div v-if="message.toolsOpen" class="pc-trace-steps">
                     <div v-for="(tool, ti) in message.tools" :key="ti" class="pc-trace-step" :class="tool.status">
-                      <span class="pc-step-icon">
-                        <svg v-if="tool.status==='running'" class="spin" viewBox="0 0 24 24" width="13" height="13"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none" stroke-dasharray="38 14" stroke-linecap="round"/></svg>
-                        <svg v-else-if="tool.status==='error'" viewBox="0 0 24 24" width="13" height="13"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-                        <svg v-else viewBox="0 0 24 24" width="13" height="13"><path d="M5 12l4 4L19 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                      </span>
-                      <span class="pc-step-label">{{ tool.label }}</span>
-                      <span v-if="tool.detail" class="pc-step-detail">{{ tool.detail }}</span>
+                      <div class="pc-step-line">
+                        <span class="pc-step-icon">
+                          <svg v-if="tool.status==='running'" class="spin" viewBox="0 0 24 24" width="13" height="13"><circle cx="12" cy="12" r="8" stroke="currentColor" stroke-width="2.4" fill="none" stroke-dasharray="38 14" stroke-linecap="round"/></svg>
+                          <svg v-else-if="tool.status==='error' || tool.status==='insufficient'" viewBox="0 0 24 24" width="13" height="13"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+                          <svg v-else viewBox="0 0 24 24" width="13" height="13"><path d="M5 12l4 4L19 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </span>
+                        <span class="pc-step-label">{{ tool.label }}</span>
+                        <button v-if="tool.detailFull && tool.detailFull !== (tool.summary || tool.detail)" class="pc-step-toggle" @click="tool.expanded=!tool.expanded">{{ tool.expanded ? '收起' : '详情' }}</button>
+                      </div>
+                      <div v-if="tool.summary || tool.detail" class="pc-step-summary">{{ tool.summary || tool.detail }}</div>
+                      <div v-if="tool.expanded && tool.detailFull" class="pc-step-full">{{ tool.detailFull }}</div>
                     </div>
                   </div>
                 </div>
@@ -271,7 +275,7 @@ async function loadHistory(id) {
       id: item.id, role: item.role, content: item.content,
       citations: item.citations || [], sources: (item.citations || []).map(c => ({ label: c.label, title: c.title, newsId: c.news_id, date: (c.publish_time || '').slice(0, 10) })),
       streaming: false, sourcesOpen: false,
-      tools: (item.trace || []).map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', detail: t.summary || '' })),
+      tools: (item.trace || []).map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', summary: t.summary || '', detailFull: t.summary || '', expanded: false })),
       toolsOpen: false,
     }));
     nextTick(() => scrollToBottom(true));
@@ -306,6 +310,7 @@ function stop() {
   const last = messages.value[messages.value.length - 1];
   if (last && last.role === 'assistant' && last.streaming) {
     last.streaming = false;
+    (last.tools || []).forEach(t => { if (t.status === 'running') t.status = 'cancelled'; });
     last.notice = last.content ? '已停止生成，已保留已生成内容' : '已停止生成';
   }
 }
@@ -330,7 +335,7 @@ async function run(question, regenerate = false, reuseUser = false) {
   try {
     if (!regenerate && !reuseUser) messages.value.push({ id: undefined, role: 'user', content: question });
     current = reactive({ role: 'assistant', content: '', citations: [], sources: [], streaming: true, sourcesOpen: false,
-      tools: [{ tool: 'analysis', label: '分析问题', status: 'running', detail: '' }], toolsOpen: true });
+      tools: [{ tool: 'analysis', label: '分析问题', status: 'running', summary: '', detailFull: '', expanded: false }], toolsOpen: true });
     messages.value.push(current);
     nextTick(() => scrollToBottom(true));
     const id = await ensureConversation();
@@ -365,17 +370,18 @@ async function run(question, regenerate = false, reuseUser = false) {
         }
         if (event === 'tool_start') {
           markStep(current, 'retrieval', 'done');
-          current.tools.push({ tool: data.tool, label: toolLabel(data.tool), status: 'running', detail: '' });
+          current.tools.push({ tool: data.tool, label: toolLabel(data.tool), status: 'running', summary: '', detailFull: '', expanded: false });
           current.toolsOpen = true;
           nextTick(() => scheduleScroll());
         }
         if (event === 'tool_result') {
           const target = [...current.tools].reverse().find(t => t.tool === data.tool && t.status === 'running');
-          if (target) { target.status = data.status === 'ok' ? 'done' : 'error'; target.detail = data.summary || ''; }
+          if (target) { target.status = data.status === 'ok' ? 'done' : 'error'; target.summary = data.summary || ''; target.detailFull = data.detail || ''; target.expanded = false; }
         }
         if (event === 'tool_end') { current.toolsOpen = false; }
         if (event === 'error') {
           current.streaming = false;
+          current.tools.forEach(t => { if (t.status === 'running') t.status = 'error'; });
           current.notice = errorMessages[data.code] || '请求未完成，请稍后重试';
         }
         if (event === 'done') {
@@ -393,25 +399,37 @@ async function run(question, regenerate = false, reuseUser = false) {
             current.citations = result.citations || [];
             current.sources = (result.citations || []).map(c => ({ label: c.label, title: c.title, newsId: c.news_id, date: (c.publish_time || '').slice(0, 10) }));
             if (result.tool_trace && result.tool_trace.length) {
-              current.tools = result.tool_trace.map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', detail: t.summary || '' }));
+              current.tools = result.tool_trace.map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', summary: t.summary || '', detailFull: t.summary || '', expanded: false }));
             }
             if (result.status === 'partial') current.notice = '部分问题缺少证据';
           } else {
             current.content = result.answer || '';
-            current.notice = current.content ? '' : `未生成完整回答：${result.status || '未知状态'}`;
+            current.notice = statusNotice(result.status);
           }
         }
       }, abortController.signal, regenerate);
   } catch (error) {
     if (current) {
       current.streaming = false;
-      if (error.name === 'AbortError') current.notice = '已停止接收，服务端状态待确认';
-      else { current.notice = error.message || '请求中断'; }
+      if (error.name === 'AbortError') {
+        current.tools.forEach(t => { if (t.status === 'running') t.status = 'cancelled'; });
+        current.notice = '已停止接收，服务端状态待确认';
+      } else { current.notice = error.message || '请求中断'; }
     }
   } finally {
     controller = null; generating.value = false;
     if (current && !current.streaming) { await refreshConversations(); }
   }
+}
+function statusNotice(status) {
+  return ({
+    insufficient: '没有找到足够的依据，请补充更具体的问题或换个问法。',
+    service_error: '生成服务暂时不可用，请稍后重试。',
+    budget_exhausted: '本次分析预算已用完，请稍后重试。',
+    partial: '部分问题缺少证据，已保留有依据的内容。',
+    timeout: '生成超时，请稍后重试。',
+    cancelled: '已停止生成。',
+  })[status] || '生成未完成，请稍后重试。';
 }
 function runningLabel(message) {
   const running = (message.tools || []).find(t => t.status === 'running');
@@ -514,10 +532,16 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-trace-head{display:inline-flex;align-items:center;gap:8px;border:none;background:transparent;border-radius:6px;padding:2px 0;font-size:12px;color:#9aa0a6;cursor:pointer}
 .pc-trace-head:hover{color:#6b7280}
 .pc-trace-steps{margin-top:6px;padding-left:4px;display:flex;flex-direction:column;gap:6px}
-.pc-trace-step{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.5;color:#9aa0a6}
-.pc-trace-step.done{color:#8b9198}
-.pc-trace-step.error{color:#c0392b}
-.pc-trace-step .pc-step-detail{color:#b0b4ba;font-size:11px}
+.pc-trace-step{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.5;color:#6b7280;min-width:0}
+.pc-step-line{display:flex;align-items:center;gap:8px;min-width:0}
+.pc-step-label{flex:0 0 auto;white-space:nowrap;min-width:0;color:#6b7280}
+.pc-step-summary{font-size:12px;color:#8b9198;margin-left:21px;line-height:1.55;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;word-break:break-word}
+.pc-step-full{margin:4px 0 2px 21px;padding:8px 10px;background:#fafafa;border-radius:8px;font-size:12px;line-height:1.6;color:#6b7280;white-space:pre-wrap;word-break:break-word;max-height:200px;overflow:auto}
+.pc-step-toggle{border:none;background:transparent;color:#4f7ea8;font-size:11px;cursor:pointer;padding:0 2px;flex:0 0 auto}
+.pc-trace-step.done .pc-step-label{color:#6b7280}
+.pc-trace-step.error .pc-step-icon,.pc-trace-step.error .pc-step-label{color:#c0392b}
+.pc-trace-step.cancelled .pc-step-icon,.pc-trace-step.cancelled .pc-step-label{color:#9aa0a6}
+.pc-trace-step.insufficient .pc-step-icon,.pc-trace-step.insufficient .pc-step-label{color:#9a6b3f}
 
 .pc-agent{margin-bottom:10px}
 .pc-agent-head{display:inline-flex;align-items:center;gap:8px;border:1px solid #e5e7eb;background:#fafafa;border-radius:999px;padding:6px 12px;font-size:12px;color:#6b7280;cursor:pointer}

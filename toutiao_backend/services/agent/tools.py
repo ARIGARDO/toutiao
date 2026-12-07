@@ -128,8 +128,9 @@ class NewsDetailTool:
     description = '读取指定新闻的完整原文与来源修订，不增加浏览量。news_id 必须是真实新闻 ID。'
     args_model = NewsDetailArgs
 
-    def __init__(self, source):
+    def __init__(self, source, indexer=None):
         self.source = source
+        self.indexer = indexer
 
     async def __call__(self, args: NewsDetailArgs, ctx: ToolContext, *, budget=None, now=None):
         if ctx.news_id is not None and args.news_id != ctx.news_id:
@@ -142,10 +143,26 @@ class NewsDetailTool:
         if doc is None:
             return ToolResult(status='not_found', error_code='not_found', summary='新闻不存在')
         text = doc.clean.text[:MAX_DETAIL]
+        evidence = []
+        if self.indexer is not None:
+            try:
+                from qdrant_client import models as qdrant_models
+                store = self.indexer.store
+                points, _ = await asyncio.to_thread(
+                    store.client.scroll, store.collection,
+                    scroll_filter=qdrant_models.Filter(must=[
+                        qdrant_models.FieldCondition(key='news_id', match=qdrant_models.MatchValue(value=doc.news_id)),
+                        qdrant_models.FieldCondition(key='source_revision', match=qdrant_models.MatchValue(value=doc.revision)),
+                    ]), limit=20, with_payload=True, with_vectors=False)
+                valid = await self.indexer.valid_points(points)
+                evidence = [{'id': str(point.id)} for point in valid][:MAX_EVIDENCE]
+            except Exception:
+                evidence = []
         return ToolResult(status='ok', data={'news_id': doc.news_id, 'title': doc.title,
                                              'publish_time': doc.publish_time.isoformat() if doc.publish_time else None,
                                              'revision': doc.revision, 'text': text,
                                              'truncated': len(doc.clean.text) > MAX_DETAIL},
+                          evidence=evidence,
                           summary=_clip('新闻 #%d《%s》：%s' % (doc.news_id, doc.title, text[:200])))
 
 
@@ -264,9 +281,9 @@ class ToolRegistry:
         return result
 
 
-def build_default_registry(*, coordinator, source, sessions):
+def build_default_registry(*, coordinator, source, sessions, indexer=None):
     registry = ToolRegistry()
     registry.register(SearchNewsTool(coordinator))
-    registry.register(NewsDetailTool(source))
+    registry.register(NewsDetailTool(source, indexer=indexer))
     registry.register(NewsStatsTool(sessions))
     return registry
