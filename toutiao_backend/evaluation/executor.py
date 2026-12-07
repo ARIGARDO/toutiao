@@ -65,7 +65,7 @@ class SearchAdapter:
 class AnswerAdapter:
     """One metered manager shared by S04 memory, generation and S03 query analysis."""
     def __init__(self, sessions, search, settings, budget, execution, *, user_id, authorization, conversation_for,
-                 judge_enabled=False, judge_timeout=30):
+                 judge_enabled=False, judge_timeout=30, judge_settings=None, judge_budget=None):
         from services.answer import AnswerService
         from services.chat.execution import ChatExecution
         from services.rag.search import SearchCoordinator
@@ -82,6 +82,12 @@ class AnswerAdapter:
         self.index_store=search.retrieval.branches.store
         if type(judge_enabled) is not bool or type(judge_timeout) is not int or not 1<=judge_timeout<=120:
             raise ValueError('invalid judge configuration')
+        if (judge_settings is None)!=(judge_budget is None):
+            raise ValueError('judge settings and budget must be provided together')
+        if judge_budget is not None and (not judge_enabled or judge_budget is budget):
+            raise ValueError('independent judge budget requires enabled judge and separate budget')
+        self.judge_manager=guarded_manager(judge_settings,judge_budget) if judge_budget is not None else manager
+        self.max_total_calls=budget.max_calls+(judge_budget.max_calls if judge_budget is not None else 0)
         self.sessions=sessions; self.manager=manager; self.judge_enabled=judge_enabled; self.judge_timeout=judge_timeout
 
     async def _snapshot(self,conversation_id,version_id):
@@ -128,10 +134,10 @@ class AnswerAdapter:
                         index_changed=True
                         return output
                     answer,contexts=await self._snapshot(conversation,output.get('answer_version_id'))
-                    decision=await asyncio.wait_for(MeteredJudge(self.manager).score(question=case.question,
+                    decision=await asyncio.wait_for(MeteredJudge(self.judge_manager).score(question=case.question,
                         response=html.unescape(answer),contexts=contexts,c65_confirmed=True,
                         human_review_confirmed=True,cost_authorized=True,limiter=self.execution.limiter,
-                        admission=admission),timeout=self.judge_timeout)
+                        admission=admission,model_id=self.judge_manager.budget.model_id),timeout=self.judge_timeout)
                     try: await check_index()
                     except Exception:
                         index_changed=True

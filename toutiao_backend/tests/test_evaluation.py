@@ -414,10 +414,16 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
             root=Path(temp); source=root/'dataset'; source.write_text(json.dumps(case())+'\n')
             budget=CallBudget(root/'journal',max_calls=2,max_cost='1',input_price='1',output_price='1',
                               input_reserve=8192,output_reserve=2048,model_id='test')
+            judge_budget=CallBudget(root/'judge-journal',max_calls=1,max_cost='1',input_price='5',output_price='10',
+                                    input_reserve=8192,output_reserve=2048,model_id='pro')
             try:
+                config=settings(); pro=config.models[0].model_copy(update={'id':'pro'})
+                judge_config=config.model_copy(update={'models':config.models+(pro,)})
                 with patch('services.answer.AnswerService',return_value=service):
                     adapter=AnswerAdapter(None,SearchCoordinator(SimpleNamespace(branches=SimpleNamespace(store=SimpleNamespace(version='v1',check_active=lambda:None)))),settings(),budget,ChatExecution(requests,limiter),
-                        user_id=1,authorization='secret',conversation_for=AsyncMock(return_value='session'),judge_enabled=True)
+                        user_id=1,authorization='secret',conversation_for=AsyncMock(return_value='session'),judge_enabled=True,
+                        judge_settings=judge_config,judge_budget=judge_budget)
+                self.assertEqual(adapter.max_total_calls,3)
                 adapter._snapshot=AsyncMock(return_value=('private answer',['private evidence']))
                 with patch('evaluation.judge.MeteredJudge.score',new=AsyncMock(return_value=SimpleNamespace(supported=True))) as score:
                     await execute(source,root/'out',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
@@ -427,6 +433,7 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('private',(root/'out').read_text())
                 self.assertEqual(score.await_args.kwargs['response'],'private answer')
                 self.assertEqual(score.await_args.kwargs['admission'],'lease')
+                self.assertEqual(score.await_args.kwargs['model_id'],'pro')
                 with patch('evaluation.judge.MeteredJudge.score',new=AsyncMock(side_effect=TimeoutError)):
                     await execute(source,root/'timeout-judge',expected_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
                         adapter=adapter,scheme='answer',c65_confirmed=True,human_review_confirmed=True,cost_authorized=True)
@@ -449,7 +456,7 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                 changed=json.loads((root/'changed-after').read_text())
                 self.assertEqual(changed['status'],'error')
                 self.assertEqual(changed['reason'],'index_version_unavailable_or_mismatch')
-            finally: budget.close()
+            finally: budget.close(); judge_budget.close()
 
     async def test_snapshot_query_is_user_and_conversation_scoped(self):
         from types import SimpleNamespace
@@ -488,3 +495,36 @@ class BudgetGuardTests(unittest.IsolatedAsyncioTestCase):
                         limiter=limiter,admission=Admission(token='synthetic',user_key='test'))
                 self.assertEqual(budget.calls,0)
             finally: budget.close()
+
+    async def test_independent_judge_budget_prices_models_separately(self):
+        import tempfile
+        from pathlib import Path
+        from contextlib import asynccontextmanager
+        from langchain_core.messages import AIMessage
+        from tests.test_llm_conf import settings
+        from evaluation.budget_guard import CallBudget,guarded_manager
+        called=[]
+        class Fake:
+            async def ainvoke(self,prompt):
+                return AIMessage(content='人工回复',usage_metadata={'input_tokens':10,'output_tokens':5,'total_tokens':15})
+        @asynccontextmanager
+        async def factory(spec,policy):
+            called.append(spec.id)
+            yield Fake()
+        config=settings(); pro=config.models[0].model_copy(update={'id':'pro'})
+        config=config.model_copy(update={'models':config.models+(pro,)})
+        with tempfile.TemporaryDirectory() as temp:
+            first=CallBudget(Path(temp)/'first',max_calls=2,max_cost='1',input_price='1',output_price='1',
+                             input_reserve=8192,output_reserve=2048,model_id='test')
+            second=CallBudget(Path(temp)/'second',max_calls=1,max_cost='1',input_price='5',output_price='10',
+                              input_reserve=8192,output_reserve=2048,model_id='pro')
+            try:
+                await guarded_manager(config,first,factory=factory).generate([{'role':'user','content':'测试'}],model_id='test')
+                await guarded_manager(config,second,factory=factory).generate([{'role':'user','content':'测试'}],model_id='pro')
+                self.assertEqual(called,['test','pro'])
+                self.assertEqual((first.calls,second.calls),(1,1))
+                self.assertGreater(second.reserved,first.reserved)
+                with self.assertRaises(ValueError):
+                    CallBudget(Path(temp)/'unknown',max_calls=1,max_cost='1',input_price=None,output_price='1',
+                               input_reserve=8192,output_reserve=2048,model_id='pro')
+            finally: first.close(); second.close()
