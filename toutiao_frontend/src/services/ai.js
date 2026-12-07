@@ -70,3 +70,14 @@ export async function streamChat(conversationId, token, key, request, onEvent, s
   if (!response.ok) throw new Error(`AI 服务请求失败（${response.status}）`);
   await consumeEvents(response.body, onEvent);
 }
+
+// 新闻详情原地解读：独立于聊天会话，仅绑定当前新闻
+export async function streamNewsInterpret(newsId, token, key, onEvent, signal) {
+  if (!token) throw new Error('请先登录');
+  const response = await fetch(`${BASE}/news/${encodeURIComponent(newsId)}/interpret/stream`, {
+    method: 'POST', signal,
+    headers: { Authorization: token, 'Idempotency-Key': key },
+  });
+  if (!response.ok) throw new Error(`解读服务请求失败（${response.status}）`);
+  await consumeEvents(response.body, onEvent);
+}

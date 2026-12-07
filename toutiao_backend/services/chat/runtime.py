@@ -25,6 +25,7 @@ class ChatRuntime:
         self.stack=None
         self.value=None
         self.agent=None
+        self.answer_manager=None
         self.search=None
         self.settings=None
         self.manager=None
@@ -51,6 +52,7 @@ class ChatRuntime:
             self.search=search
             self.settings=settings
             self.manager=manager
+            self.answer_manager=answer_manager
             self.config=config
             self.value=(ChatExecution(RequestStore(AsyncSessionLocal),ChatLimiter(redis_client)),
                         AnswerService(AsyncSessionLocal,manager,search,answer_manager=answer_manager))

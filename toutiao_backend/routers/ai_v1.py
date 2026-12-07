@@ -1,4 +1,5 @@
 """S05 authenticated AI model and conversation management endpoints."""
+import asyncio
 import re
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from fastapi.responses import StreamingResponse
@@ -11,7 +12,9 @@ from models.users import User
 from services.conversations.store import ConversationStore
 from services.chat.requests import RequestStore
 from services.chat.runtime import runtime
-from services.chat.streaming import stream_agent_answer, stream_answer
+from services.chat.streaming import frame, stream_agent_answer, stream_answer
+from services.news_interpret import stream_interpret
+from services.chat.limits import AdmissionRejected
 from services.answer import AnswerRequest
 from utils.auth import get_current_user
 
@@ -102,6 +105,45 @@ async def stream_regenerate(conversation_id:str,user:User=Depends(ai_user),
     if stored_mode in {'auto','agent'}:
         return await _stream_agent(conversation_id,user,authorization,key,{'regenerate':True},True)
     return await _stream(conversation_id,user,authorization,key,{'regenerate':True},True)
+
+
+@router.post('/news/{news_id}/interpret/stream')
+async def interpret_news(news_id:int,user:User=Depends(ai_user),
+                         authorization:str=Header(alias='Authorization'),
+                         key:str=Header(alias='Idempotency-Key')):
+    if type(news_id) is not int or news_id<=0:
+        raise HTTPException(422,'无效的新闻ID')
+    if not key or not re.fullmatch(r'[A-Za-z0-9._-]{16,128}',key):
+        raise HTTPException(422,'无效的幂等键')
+    try:
+        execution,_=await runtime.get()
+        agent=await runtime.get_agent()
+    except Exception:
+        raise HTTPException(503,'AI 服务不可用') from None
+    limiter=execution.limiter
+    try:
+        admission=await limiter.acquire(user.id,key)
+    except AdmissionRejected as error:
+        raise HTTPException(429,'请求过于频繁，请稍后重试') from None
+    manager=runtime.answer_manager
+
+    async def events():
+        yield frame('start',{'provisional':False})
+        yield frame('status',{'state':'generating'})
+        try:
+            async for text in stream_interpret(manager=manager,source=agent.source,news_id=news_id):
+                yield frame('delta',{'text':text,'provisional':False})
+            yield frame('done',{'status':'complete','news_id':news_id})
+        except asyncio.CancelledError:
+            raise
+        except LookupError:
+            yield frame('error',{'code':'not_found'})
+        except Exception:
+            yield frame('error',{'code':'service_error'})
+        finally:
+            await limiter.release(admission)
+    return StreamingResponse(events(),media_type='text/event-stream',
+                             headers={'Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'})
 
 
 @router.get('/requests/{request_id}')

@@ -35,9 +35,33 @@
         </p>
       </div>
 
-      <van-button type="primary" plain @click="router.push({ name: 'AIChat', query: { news_id: newsId } })">
-        AI 解读这篇新闻
-      </van-button>
+      <section class="nd-ai">
+        <button v-if="!aiOpen" class="nd-ai-entry" @click="openAi">
+          <span class="nd-ai-icon">AI</span>
+          <span class="nd-ai-entry-text">
+            <strong>AI 解读这篇新闻</strong>
+            <small>提取核心摘要与关键要点，仅依据当前新闻原文</small>
+          </span>
+          <span class="nd-ai-chevron">›</span>
+        </button>
+        <div v-else class="nd-ai-panel">
+          <div class="nd-ai-head">
+            <div class="nd-ai-title"><span class="nd-ai-icon small">AI</span> 本篇解读</div>
+            <div>
+              <button v-if="aiLoading" class="nd-text-btn" @click="stopAi">停止</button>
+              <button v-else class="nd-text-btn" @click="aiOpen=false">收起</button>
+            </div>
+          </div>
+          <div v-if="aiLoading" class="nd-ai-progress"><span class="nd-dot"></span> 正在阅读原文并整理要点…</div>
+          <div v-if="aiError" class="nd-ai-error">{{ aiError }}<button class="nd-text-btn" @click="regenerateAi">重试</button></div>
+          <div v-else class="nd-ai-body" v-html="aiHtml"></div>
+          <div v-if="!aiLoading && !aiError" class="nd-ai-actions">
+            <button class="nd-text-btn" @click="copyAi">复制</button>
+            <button class="nd-text-btn" @click="regenerateAi">重新生成</button>
+            <span class="nd-ai-bound">仅依据新闻 #{{ newsId }} 原文</span>
+          </div>
+        </div>
+      </section>
 
       <div class="related-news" v-if="newsStore.newsDetail.relatedNews?.length">
         <h3>相关推荐</h3>
@@ -62,13 +86,16 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useNewsStore } from '../store/modules/news'
 import { useHistoryStore } from '../store/modules/history'
 import { useFavoriteStore } from '../store/modules/favorite'
 import { useUserStore } from '../store/user'
 import { showToast } from 'vant'
+import { marked } from 'marked'
+import DOMPurify from 'dompurify'
+import { streamNewsInterpret } from '../services/ai.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -85,6 +112,50 @@ const contentParagraphs = computed(() => {
   if (!newsStore.newsDetail.content) return []
   return newsStore.newsDetail.content.split('\n\n').filter(p => p.trim())
 })
+
+// ---------- AI 原地解读 ----------
+const aiOpen = ref(false)
+const aiLoading = ref(false)
+const aiContent = ref('')
+const aiError = ref('')
+const aiCache = new Map()
+let aiController = null
+const aiHtml = computed(() => {
+  const value = aiContent.value || ''
+  if (!value) return ''
+  try { return DOMPurify.sanitize(marked.parse(value, { gfm: true, breaks: true }), { USE_PROFILES: { html: true } }) } catch (e) { return '' }
+})
+watch(newsId, () => {
+  if (aiController) { aiController.abort(); aiController = null }
+  aiOpen.value = false; aiLoading.value = false; aiContent.value = ''; aiError.value = ''
+}, { immediate: true })
+async function openAi () {
+  if (!userStore.getLoginStatus) {
+    showToast({ message: '请先登录后再使用 AI 解读', position: 'bottom' })
+    router.push('/login'); return
+  }
+  aiOpen.value = true
+  const cached = aiCache.get(newsId.value)
+  if (cached) { aiContent.value = cached; return }
+  await startAi()
+}
+async function startAi () {
+  aiLoading.value = true; aiContent.value = ''; aiError.value = ''
+  aiController = new AbortController()
+  try {
+    await streamNewsInterpret(newsId.value, userStore.token, crypto.randomUUID(), (event, data) => {
+      if (event === 'delta') aiContent.value += data.text || ''
+      if (event === 'error') aiError.value = '生成失败，请稍后重试'
+      if (event === 'done' && data.status === 'complete') aiCache.set(newsId.value, aiContent.value)
+    }, aiController.signal)
+  } catch (error) {
+    if (error.name !== 'AbortError') aiError.value = '生成失败，请稍后重试'
+  } finally { aiLoading.value = false; aiController = null }
+}
+function stopAi () { if (aiController) aiController.abort(); aiLoading.value = false }
+function regenerateAi () { aiCache.delete(newsId.value); aiOpen.value = true; startAi() }
+async function copyAi () { try { await navigator.clipboard.writeText(aiContent.value); showToast('已复制') } catch (e) { showToast('复制失败') } }
+onBeforeUnmount(() => { if (aiController) aiController.abort() })
 
 // 返回上一页
 const onClickLeft = () => {
@@ -285,4 +356,31 @@ onMounted(async () => {
   line-height: 1.4;
   flex: 1;
 }
+
+/* AI 原地解读 */
+.nd-ai { margin: 26px 0 30px; border-top: 1px solid #f1f1f2; padding-top: 20px; }
+.nd-ai-entry { width: 100%; display: flex; align-items: center; gap: 12px; border: 1px solid #e5e7eb; background: #fafafa; border-radius: 14px; padding: 14px 16px; cursor: pointer; text-align: left; }
+.nd-ai-entry:hover { border-color: #c9d3dd; }
+.nd-ai-icon { width: 30px; height: 30px; border-radius: 9px; background: #1f2328; color: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center; font-weight: 600; flex: 0 0 30px; }
+.nd-ai-icon.small { width: 22px; height: 22px; border-radius: 7px; font-size: 9px; flex-basis: 22px; }
+.nd-ai-entry-text { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.nd-ai-entry-text strong { font-size: 14px; font-weight: 600; color: #1f2328; }
+.nd-ai-entry-text small { font-size: 12px; color: #8b9198; }
+.nd-ai-chevron { color: #9aa0a6; font-size: 18px; }
+.nd-ai-panel { border: 1px solid #e7eaee; background: #fff; border-radius: 16px; padding: 18px 18px 14px; box-shadow: 0 6px 24px rgba(31,35,40,.05); }
+.nd-ai-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.nd-ai-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #3c4043; }
+.nd-text-btn { border: none; background: transparent; color: #4f7ea8; font-size: 12px; cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.nd-text-btn:hover { background: #f3f6f9; }
+.nd-ai-progress { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #8b9198; margin: 4px 0 10px; }
+.nd-dot { width: 7px; height: 7px; border-radius: 50%; background: #4f7ea8; animation: ndpulse 1.2s infinite; }
+@keyframes ndpulse { 0%,100% { opacity: 1 } 50% { opacity: .35 } }
+.nd-ai-body { font-size: 15px; line-height: 1.8; color: #2b2f33; }
+.nd-ai-body :deep(p) { margin: 0 0 10px; }
+.nd-ai-body :deep(ol), .nd-ai-body :deep(ul) { margin: 4px 0 10px; padding-left: 20px; }
+.nd-ai-body :deep(li) { margin: 4px 0; }
+.nd-ai-body :deep(strong) { font-weight: 600; }
+.nd-ai-actions { display: flex; align-items: center; gap: 4px; margin-top: 12px; border-top: 1px solid #f1f1f2; padding-top: 10px; }
+.nd-ai-bound { margin-left: auto; font-size: 11px; color: #a0a4aa; }
+.nd-ai-error { font-size: 13px; color: #c0392b; display: flex; align-items: center; gap: 8px; }
 </style>

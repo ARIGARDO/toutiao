@@ -71,7 +71,7 @@ const routes = [
   {
     path: '/aichat',
     name: 'AIChat',
-    component: () => import('../views/AIChat.vue'),
+    component: () => import('../views/AIChatV2.vue'),
     meta: {
       title: 'AI问答',
       keepAlive: true
@@ -103,6 +103,24 @@ const routes = [
       title: '设置',
       keepAlive: false
     }
+  },
+  {
+    path: '/prototype',
+    name: 'PrototypeHome',
+    component: () => import('../views/PrototypeHome.vue'),
+    meta: { title: 'UI/UX 原型', keepAlive: false }
+  },
+  {
+    path: '/prototype/ai',
+    name: 'PrototypeAIChat',
+    component: () => import('../views/PrototypeAIChat.vue'),
+    meta: { title: 'AI 问答原型', keepAlive: false }
+  },
+  {
+    path: '/prototype/news/:id',
+    name: 'PrototypeNewsDetail',
+    component: () => import('../views/PrototypeNewsDetail.vue'),
+    meta: { title: '新闻解读原型', keepAlive: false }
   },
 ]
 
