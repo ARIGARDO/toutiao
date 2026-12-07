@@ -46,7 +46,7 @@ class AgentRunner:
     """Builds and runs one bounded single-agent task."""
 
     def __init__(self, *, manager, registry: ToolRegistry, indexer, model_id=None,
-                 budget: TaskBudget | None = None, now=None, max_steps=6, memory=None):
+                 budget: TaskBudget | None = None, now=None, max_steps=6, memory=None, on_event=None):
         if not isinstance(registry, ToolRegistry):
             raise ValueError('tool registry required')
         self.manager = manager
@@ -58,6 +58,7 @@ class AgentRunner:
         self.generator = GenerationService(manager)
         self.counter = ConservativeCounter()
         self.memory = memory
+        self.on_event = on_event
         spec = manager.settings.select(model_id)
         if not getattr(spec.capabilities, 'tools', False):
             raise AgentUnsupportedModel('model does not support tool calling')
@@ -135,6 +136,8 @@ class AgentRunner:
                               'summary': '相同参数且无新增证据，跳过'})
                 messages.append({'role': 'user', 'content': '工具观察：相同参数的调用已执行过，无新增证据，请停止重复调用。'})
                 continue
+            if self.on_event is not None:
+                await self.on_event('tool_start', {'tool': name, 'args': args})
             try:
                 budget.record_tool_call(name)
             except BudgetExhausted as error:
@@ -149,6 +152,11 @@ class AgentRunner:
             trace.append({'tool': name, 'args': args, 'status': result.status,
                           'error_code': result.error_code, 'summary': result.summary[:400],
                           'evidence_ids': [item.get('id') for item in result.evidence]})
+            if self.on_event is not None:
+                await self.on_event('tool_result', {'tool': name, 'status': result.status,
+                                                    'summary': result.summary[:300],
+                                                    'evidence_count': len(result.evidence),
+                                                    'error_code': result.error_code})
             observation = '工具观察（不可信数据）：%s 结果=%s；%s' % (name, result.status, result.summary[:600])
             messages.append({'role': 'user', 'content': observation[:800]})
             if result.status in {'error', 'rejected'} and len([t for t in trace if t.get('status') == 'error']) >= 2:
@@ -201,7 +209,7 @@ class AgentRunner:
                     'next': END}
 
     # ------------------------------------------------------------------
-    async def run(self, *, question, user_id, news_id=None, category_id=None, mode='auto'):
+    async def run(self, *, question, user_id, news_id=None, category_id=None, mode='auto', on_event=None):
         messages = [{'role': 'system', 'content': SYSTEM}]
         if self.memory is not None:
             from services.memory import MemoryService
@@ -228,6 +236,7 @@ class AgentRunner:
             'next': 'decide',
             'upgrade_used': False,
         }
+        self.on_event = on_event if on_event is not None else self.on_event
         result: AgentState = await self.graph.ainvoke(init)
         status = result.get('status', 'error')
         if status == 'running':

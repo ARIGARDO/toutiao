@@ -1,5 +1,6 @@
 """Lazy shared search lifecycle for authenticated AI requests."""
 import asyncio
+import json
 import os
 from contextlib import AsyncExitStack
 from pathlib import Path
@@ -8,6 +9,8 @@ from config.llm_conf import load_model_settings
 from config.db_conf import AsyncSessionLocal
 from config.cache_conf import redis_client
 from services.answer import AnswerService
+from services.agent.service import AgentService
+from services.indexing.source import NewsSource
 from services.llm import ModelManager
 from services.rag.generation import answer_model_settings
 from services.rag.search import open_search
@@ -21,6 +24,10 @@ class ChatRuntime:
         self.lock=asyncio.Lock()
         self.stack=None
         self.value=None
+        self.agent=None
+        self.search=None
+        self.settings=None
+        self.manager=None
 
     async def get(self):
         async with self.lock:
@@ -40,15 +47,31 @@ class ChatRuntime:
                 await stack.aclose()
                 raise
             self.stack=stack
+            self.search=search
+            self.settings=settings
+            self.manager=manager
             self.value=(ChatExecution(RequestStore(AsyncSessionLocal),ChatLimiter(redis_client)),
                         AnswerService(AsyncSessionLocal,manager,search,answer_manager=answer_manager))
+            self.agent=None
             return self.value
+
+    async def get_agent(self):
+        """Agent service shares the same search lifecycle, model config and DB sessions."""
+        await self.get()
+        async with self.lock:
+            if self.agent is None:
+                legacy = json.loads(Path(os.environ['AI_LEGACY_MANIFEST']).read_text()) if os.environ.get('AI_LEGACY_MANIFEST') else None
+                source = NewsSource(AsyncSessionLocal, legacy_manifest=legacy)
+                self.agent = AgentService(AsyncSessionLocal, self.manager, self.search, source,
+                                          model_id='agnes-flash')
+            return self.agent
 
     async def close(self):
         async with self.lock:
             stack=self.stack
             self.stack=None
             self.value=None
+            self.agent=None
             if stack is not None: await stack.aclose()
 
 

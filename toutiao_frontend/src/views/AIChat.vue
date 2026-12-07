@@ -16,11 +16,23 @@
         <label><input type="radio" value="news" v-model="scope" :disabled="isLoading || !newsId"> 当前新闻</label>
         <span v-if="scope === 'news' && newsId">新闻 #{{ newsId }}</span>
       </div>
+      <div class="toolbar">
+        <label><input type="radio" value="auto" v-model="mode" :disabled="isLoading"> 自动</label>
+        <label><input type="radio" value="rag" v-model="mode" :disabled="isLoading"> 仅RAG</label>
+        <label><input type="radio" value="agent" v-model="mode" :disabled="isLoading"> 仅Agent</label>
+      </div>
       <div class="messages-container" ref="messagesContainer">
         <div v-for="(message, index) in messages" :key="message.id || index"
              :class="['message', message.role === 'user' ? 'user-message' : 'ai-message']">
           <div class="message-content">
             <div class="plain-message">{{ message.content }}</div>
+            <small v-if="message.route">路由：{{ routeLabel(message.route) }}<span v-if="message.elapsed !== undefined && message.elapsed !== null"> · {{ message.elapsed }} 秒</span></small>
+            <div v-if="message.tools && message.tools.length" class="tool-trace">
+              <div v-for="(tool, ti) in message.tools" :key="ti" :class="['tool-item', tool.status]">
+                <span class="tool-name">{{ toolLabel(tool.tool) }}</span>
+                <small>{{ tool.status === 'running' ? '执行中…' : (tool.summary || tool.status) }}</small>
+              </div>
+            </div>
             <small v-if="message.provisional">生成中，内容尚未校验</small>
             <small v-if="message.notice">{{ message.notice }}</small>
             <div v-for="citation in message.citations || []" :key="citation.label" class="citation">
@@ -54,6 +66,7 @@ import { aiRequest, streamChat } from '../services/ai.js';
 const route = useRoute(), router = useRouter(), user = useUserStore();
 const messages = ref([]), userInput = ref(''), messagesContainer = ref(null);
 const conversations = ref([]), conversationId = ref(''), isLoading = ref(false);
+const mode = ref('auto');
 const newsId = computed(() => {
   const raw = String(route.query.news_id || '');
   const value = Number(raw);
@@ -135,6 +148,11 @@ async function deleteConversation() {
 function openCitation(item) {
   if (Number.isSafeInteger(item.news_id) && item.news_id > 0) router.push(`/news/detail/${item.news_id}`);
 }
+const routeLabels = { rag: '标准RAG', agent: 'Agent', stats: '统计服务' };
+const toolLabels = { search_news: '检索新闻', news_detail: '读取原文', news_stats: '新闻统计' };
+function routeLabel(route) { return routeLabels[route] || route; }
+function toolLabel(tool) { return toolLabels[tool] || tool; }
+function ensureTools(message) { if (!message.tools) message.tools = []; return message.tools; }
 const errorMessages = {
   rate_limited: '请求过于频繁，请稍后重试',
   user_busy: '已有请求正在处理，请稍后重试',
@@ -164,13 +182,27 @@ async function run(question, regenerate = false) {
     current = messages.value[messages.value.length - 1];
     const key = crypto.randomUUID();
     await streamChat(conversation, token(), key,
-      { question, news_id: scope.value === 'news' ? newsId.value : null }, (event, data) => {
+      { question, news_id: scope.value === 'news' ? newsId.value : null, mode: mode.value }, (event, data) => {
         if (event === 'delta') current.content += data.text;
+        if (event === 'route') current.route = data.route;
+        if (event === 'tool_start') ensureTools(current).push({ tool: data.tool, status: 'running', summary: '' });
+        if (event === 'tool_result') {
+          const tools = ensureTools(current);
+          const target = [...tools].reverse().find(t => t.tool === data.tool && t.status === 'running');
+          if (target) { target.status = data.status; target.summary = data.summary || data.status; }
+        }
+        if (event === 'tool_end') {
+          if (data && data.budget && data.budget.elapsed_seconds !== undefined) current.elapsed = data.budget.elapsed_seconds;
+          if (data && data.budget) ensureTools(current);
+        }
         if (event === 'error') { current.content = ''; current.notice = errorMessages[data.code] || '请求未完成，请稍后重试'; current.provisional = false; }
         if (event === 'done') {
           current.provisional = false;
           if (data.duplicate) { current.content = ''; current.notice = '请求已存在，请刷新会话查看结果'; return; }
           const result = data.result || {};
+          if (result.route) current.route = result.route;
+          if (result.budget && result.budget.elapsed_seconds !== undefined) current.elapsed = result.budget.elapsed_seconds;
+          if (result.tool_trace) ensureTools(current);
           if (result.status === 'complete' || result.status === 'partial') {
             current.content = result.answer; current.citations = result.citations || [];
             shouldReload = true;

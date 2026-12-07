@@ -99,3 +99,38 @@ test('unknown delete outcome clears selected session', async () => {
   assert.equal(state.conversationId.value,'');
   assert.deepEqual(state.messages.value,[]);
 });
+
+test('agent mode sends mode and renders tool events without reasoning', async () => {
+  let observed = null, captured = null, stateRef = null;
+  const { state } = component(
+    path => Promise.resolve({ conversations: [], messages: [] }),
+    async (conversationId, token, key, request, onEvent) => {
+      observed = request;
+      onEvent('route', { route: 'agent', source: 'requested_mode', reason: 'x' });
+      onEvent('tool_start', { tool: 'search_news', args: { query: 'q' } });
+      onEvent('tool_result', { tool: 'search_news', status: 'ok', summary: '检索到 1 条证据' });
+      onEvent('done', { duplicate: false, result: { status: 'complete', answer: '回答 [E1]',
+        citations: [], route: 'agent', budget: { elapsed_seconds: 1.2 }, tool_trace: [{ tool: 'search_news' }] } });
+      const message = stateRef.messages.value[stateRef.messages.value.length - 1];
+      captured = { route: message.route, tools: message.tools.map(t => ({ tool: t.tool, status: t.status })),
+                   elapsed: message.elapsed };
+    });
+  stateRef = state;
+  state.conversationId.value = 'session';
+  state.mode.value = 'agent';
+  await state.run('对比两篇报道');
+  assert.equal(observed.mode, 'agent');
+  assert.equal(captured.route, 'agent');
+  assert.deepEqual(captured.tools, [{ tool: 'search_news', status: 'ok' }]);
+  assert.equal(captured.elapsed, 1.2);
+});
+
+test('default mode is auto', async () => {
+  let observed = null;
+  const { state } = component(
+    path => Promise.resolve({ conversations: [] }),
+    async (conversationId, token, key, request) => { observed = request; });
+  state.conversationId.value = 'session';
+  await state.run('简单问题');
+  assert.equal(observed.mode, 'auto');
+});

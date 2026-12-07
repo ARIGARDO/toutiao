@@ -11,7 +11,7 @@ from models.users import User
 from services.conversations.store import ConversationStore
 from services.chat.requests import RequestStore
 from services.chat.runtime import runtime
-from services.chat.streaming import stream_answer
+from services.chat.streaming import stream_agent_answer, stream_answer
 from services.answer import AnswerRequest
 from utils.auth import get_current_user
 
@@ -29,6 +29,20 @@ async def close_ai_runtime():
     await runtime.close()
 
 
+async def _stream_agent(conversation_id,user,authorization,key,payload,regenerate):
+    if not key or not re.fullmatch(r'[A-Za-z0-9._-]{16,128}',key):
+        raise HTTPException(422,'无效的幂等键')
+    try:
+        execution,_=await runtime.get()
+        agent=await runtime.get_agent()
+    except Exception:
+        raise HTTPException(503,'AI 服务不可用') from None
+    events=stream_agent_answer(execution,agent,user_id=user.id,authorization=authorization,
+                               conversation_id=conversation_id,key=key,payload=payload,regenerate=regenerate)
+    return StreamingResponse(events,media_type='text/event-stream',
+                             headers={'Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'})
+
+
 async def _stream(conversation_id,user,authorization,key,payload,regenerate):
     if not key or not re.fullmatch(r'[A-Za-z0-9._-]{16,128}',key):
         raise HTTPException(422,'无效的幂等键')
@@ -42,18 +56,51 @@ async def _stream(conversation_id,user,authorization,key,payload,regenerate):
                              headers={'Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no'})
 
 
+class ChatRequest(BaseModel):
+    model_config=ConfigDict(extra='forbid',strict=True)
+    question: str=Field(min_length=1,max_length=4096)
+    news_id: int|None=Field(default=None,gt=0)
+    category_id: int|None=Field(default=None,gt=0)
+    mode: str=Field(default='rag',pattern=r'^(auto|rag|agent)$')
+    rewrite: bool=False
+
+
 @router.post('/conversations/{conversation_id}/stream')
-async def stream_new_answer(conversation_id:str,body:AnswerRequest,user:User=Depends(ai_user),
+async def stream_new_answer(conversation_id:str,body:ChatRequest,user:User=Depends(ai_user),
                             authorization:str=Header(alias='Authorization'),
                             key:str=Header(alias='Idempotency-Key')):
     if not body.question.strip(): raise HTTPException(422,'问题不能为空')
-    return await _stream(conversation_id,user,authorization,key,{'request':body.model_dump()},False)
+    force_route=None
+    use_agent=body.mode!='rag'
+    if body.mode=='auto':
+        try:
+            agent=await runtime.get_agent()
+            decision=await agent.router.decide(body.question,news_id=body.news_id,
+                                               category_id=body.category_id,mode='auto')
+        except Exception:
+            raise HTTPException(503,'AI 服务不可用') from None
+        use_agent=decision.route in {'agent','stats'}
+        force_route=decision.route if use_agent else 'rag'
+    elif body.mode=='agent':
+        force_route='agent'
+    if use_agent:
+        payload={'request':body.model_dump(),'force_route':force_route}
+        return await _stream_agent(conversation_id,user,authorization,key,payload,False)
+    payload={'request':body.model_dump(exclude={'mode'}),'force_route':None}
+    return await _stream(conversation_id,user,authorization,key,payload,False)
 
 
 @router.post('/conversations/{conversation_id}/regenerate/stream')
 async def stream_regenerate(conversation_id:str,user:User=Depends(ai_user),
                             authorization:str=Header(alias='Authorization'),
                             key:str=Header(alias='Idempotency-Key')):
+    try:
+        state=await ConversationStore(AsyncSessionLocal).regeneration_state(user.id,conversation_id)
+    except (LookupError,ValueError):
+        raise HTTPException(404,'最近回答不可用') from None
+    stored_mode=(state.get('request_scope') or {}).get('mode','rag')
+    if stored_mode in {'auto','agent'}:
+        return await _stream_agent(conversation_id,user,authorization,key,{'regenerate':True},True)
     return await _stream(conversation_id,user,authorization,key,{'regenerate':True},True)
 
 
