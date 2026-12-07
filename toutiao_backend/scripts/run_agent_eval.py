@@ -30,6 +30,7 @@ def args_parse():
     p.add_argument('--max-cost', default='0.20'); p.add_argument('--limit', type=int)
     p.add_argument('--skip-from')
     p.add_argument('--sleep', type=float, default=0.0)
+    p.add_argument('--step-delay', type=float, default=0.0)
     p.add_argument('--c65-confirmed', action='store_true'); p.add_argument('--human-review-confirmed', action='store_true')
     p.add_argument('--cost-authorized', action='store_true')
     return p.parse_args()
@@ -90,7 +91,8 @@ async def main():
     async with open_search(config, sessions, args.reranker_path, manager=manager) as search:
         source = NewsSource(sessions, legacy_manifest=json.loads(config.legacy_manifest.read_text())
                             if config.legacy_manifest else None)
-        service = AgentService(sessions, manager, search, source, model_id='agnes-flash')
+        service = AgentService(sessions, manager, search, source, model_id='agnes-flash',
+                               agent_step_delay=args.step_delay)
         async with sessions.begin() as session:
             user = (await session.execute(select(User).where(User.username == 's07-eval'))).scalar_one_or_none()
             if user is None:

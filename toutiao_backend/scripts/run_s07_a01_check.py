@@ -24,7 +24,8 @@ async def main():
     p.add_argument('--reranker-path', required=True); p.add_argument('--journal', required=True)
     p.add_argument('--output', required=True); p.add_argument('--max-calls', type=int, default=10)
     p.add_argument('--max-cost', default='0.02')
-    p.add_argument('--task', choices=['double_search','r01_upgrade','r01_upgrade2'])
+    p.add_argument('--task', choices=['double_search','r01_upgrade','r01_upgrade2','r01_upgrade3','r01_upgrade4'])
+    p.add_argument('--step-delay', type=float, default=0.0)
     p.add_argument('--c65-confirmed', action='store_true'); p.add_argument('--human-review-confirmed', action='store_true')
     p.add_argument('--cost-authorized', action='store_true')
     args = p.parse_args()
@@ -42,7 +43,7 @@ async def main():
     report = {'tasks': []}
     async with open_search(cfg, sessions, args.reranker_path, manager=manager) as search:
         source = NewsSource(sessions, legacy_manifest=json.loads(cfg.legacy_manifest.read_text()))
-        service = AgentService(sessions, manager, search, source)
+        service = AgentService(sessions, manager, search, source, agent_step_delay=args.step_delay)
         async with sessions.begin() as session:
             user = (await session.execute(select(User).where(User.username == 's07-a01'))).scalar_one_or_none()
             if user is None:
@@ -53,6 +54,8 @@ async def main():
             ('double_search', '请分别检索大石峡水利枢纽的最大坝高和引汉济渭黄池沟配水枢纽的年调水量，并给出这两项数据。', 'agent'),
             ('r01_upgrade', '知识库中火星基地的总投资额是多少？', 'auto'),
             ('r01_upgrade2', '火星基地计划的投资详情有哪些？', 'auto'),
+            ('r01_upgrade3', '火星基地计划的详情是什么？', 'auto'),
+            ('r01_upgrade4', '大石峡和引汉济渭两个工程的关键数据详情有哪些？', 'auto'),
         ]
         if args.task:
             tasks = [t for t in tasks if t[0] == args.task]

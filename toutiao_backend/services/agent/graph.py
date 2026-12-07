@@ -1,4 +1,5 @@
 """LangGraph 单 Agent：Bounded ReAct 决策 → 工具 → 证据 → 终答。"""
+import asyncio
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -46,7 +47,8 @@ class AgentRunner:
     """Builds and runs one bounded single-agent task."""
 
     def __init__(self, *, manager, registry: ToolRegistry, indexer, model_id=None,
-                 budget: TaskBudget | None = None, now=None, max_steps=6, memory=None, on_event=None):
+                 budget: TaskBudget | None = None, now=None, max_steps=6, memory=None, on_event=None,
+                 step_delay=0.0):
         if not isinstance(registry, ToolRegistry):
             raise ValueError('tool registry required')
         self.manager = manager
@@ -59,6 +61,9 @@ class AgentRunner:
         self.counter = ConservativeCounter()
         self.memory = memory
         self.on_event = on_event
+        if not isinstance(step_delay, (int, float)) or step_delay < 0 or step_delay > 30:
+            raise ValueError('invalid step delay')
+        self.step_delay = float(step_delay)
         spec = manager.settings.select(model_id)
         if not getattr(spec.capabilities, 'tools', False):
             raise AgentUnsupportedModel('model does not support tool calling')
@@ -97,6 +102,8 @@ class AgentRunner:
             return {'status': 'budget_exhausted', 'next': 'answer', 'error': 'decision_limit'}
         messages = bounded_messages(list(state.get('messages') or []))
         try:
+            if self.step_delay:
+                await asyncio.sleep(self.step_delay)
             generation = await self.manager.tool_call(messages, tools=self.registry.specs(),
                                                       model_id=self.model_id)
         except Exception as error:
@@ -189,6 +196,8 @@ class AgentRunner:
             registry = await EvidenceRegistry.register(self.indexer, spans, budget=budget_for_evidence)
             if not registry.items:
                 return {'status': 'insufficient', 'answer': '', 'citations': [], 'next': END}
+            if self.step_delay:
+                await asyncio.sleep(self.step_delay)
             result = await self.generator.answer(state['question'], registry, memory=self.memory,
                                                  model_id=self.model_id)
             usage = result.get('usage') or {}

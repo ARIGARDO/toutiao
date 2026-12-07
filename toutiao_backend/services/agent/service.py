@@ -50,7 +50,7 @@ def parse_stats_args(question, *, category_id=None):
 
 
 class AgentService:
-    def __init__(self, sessions, manager, search, source, *, model_id='agnes-flash'):
+    def __init__(self, sessions, manager, search, source, *, model_id='agnes-flash', agent_step_delay=0.0):
         self.sessions = sessions
         self.manager = manager
         self.search = search
@@ -61,6 +61,7 @@ class AgentService:
         self.router = Router(manager, model_id=model_id)
         self.registry = build_default_registry(coordinator=search, source=source, sessions=sessions)
         self.answer_service = AnswerService(sessions, manager, search, answer_manager=manager)
+        self.agent_step_delay = agent_step_delay
 
     async def _authenticate(self, authorization):
         if not isinstance(authorization, str) or not authorization.strip():
@@ -230,7 +231,8 @@ class AgentService:
                                                exclude_message_id=turn['message_id'])
         runner = AgentRunner(manager=self.manager, registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
-                             budget=budget, now=now, memory=memory, on_event=on_event)
+                             budget=budget, now=now, memory=memory, on_event=on_event,
+                             step_delay=self.agent_step_delay)
         outcome: AgentOutcome = await runner.run(question=request.question, user_id=principal.id,
                                                  news_id=request.news_id,
                                                  category_id=request.category_id, mode=request.mode)
