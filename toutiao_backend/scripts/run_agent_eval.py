@@ -29,6 +29,7 @@ def args_parse():
     p.add_argument('--output', required=True); p.add_argument('--max-calls', type=int, default=180)
     p.add_argument('--max-cost', default='0.20'); p.add_argument('--limit', type=int)
     p.add_argument('--skip-from')
+    p.add_argument('--sleep', type=float, default=0.0)
     p.add_argument('--c65-confirmed', action='store_true'); p.add_argument('--human-review-confirmed', action='store_true')
     p.add_argument('--cost-authorized', action='store_true')
     return p.parse_args()
@@ -141,6 +142,8 @@ async def main():
                             'error': result.get('error')})
             print(json.dumps({'id': case['id'], 'status': status, 'success': bool(success),
                               'route': result.get('route'), 'tools': used}, ensure_ascii=False), flush=True)
+            if args.sleep:
+                await asyncio.sleep(args.sleep)
     Path(args.output).write_text('\n'.join(json.dumps(r, ensure_ascii=False) for r in results) + '\n', encoding='utf-8')
     os.chmod(args.output, 0o600)
     summary = {'method': args.method, 'tasks': len(results),
