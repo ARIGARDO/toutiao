@@ -275,7 +275,7 @@ async function loadHistory(id) {
       id: item.id, role: item.role, content: item.content,
       citations: item.citations || [], sources: (item.citations || []).map(c => ({ label: c.label, title: c.title, newsId: c.news_id, date: (c.publish_time || '').slice(0, 10) })),
       streaming: false, sourcesOpen: false,
-      tools: (item.trace || []).map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', summary: t.summary || '', detailFull: t.summary || '', expanded: false })),
+      tools: (item.trace || []).map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: traceStatus(t.status), summary: t.summary || '', detailFull: t.summary || '', expanded: false })),
       toolsOpen: false,
     }));
     nextTick(() => scrollToBottom(true));
@@ -399,7 +399,7 @@ async function run(question, regenerate = false, reuseUser = false) {
             current.citations = result.citations || [];
             current.sources = (result.citations || []).map(c => ({ label: c.label, title: c.title, newsId: c.news_id, date: (c.publish_time || '').slice(0, 10) }));
             if (result.tool_trace && result.tool_trace.length) {
-              current.tools = result.tool_trace.map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: t.status === 'ok' ? 'done' : 'error', summary: t.summary || '', detailFull: t.summary || '', expanded: false }));
+              current.tools = result.tool_trace.map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: traceStatus(t.status), summary: t.summary || '', detailFull: t.summary || '', expanded: false }));
             }
             if (result.status === 'partial') current.notice = '部分问题缺少证据';
           } else {
@@ -420,6 +420,11 @@ async function run(question, regenerate = false, reuseUser = false) {
     controller = null; generating.value = false;
     if (current && !current.streaming) { await refreshConversations(); }
   }
+}
+function traceStatus(status) {
+  if (status === 'ok') return 'done';
+  if (status === 'duplicate' || status === 'skipped') return 'skipped';
+  return 'error';
 }
 function statusNotice(status) {
   return ({
@@ -541,6 +546,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-trace-step.done .pc-step-label{color:#6b7280}
 .pc-trace-step.error .pc-step-icon,.pc-trace-step.error .pc-step-label{color:#c0392b}
 .pc-trace-step.cancelled .pc-step-icon,.pc-trace-step.cancelled .pc-step-label{color:#9aa0a6}
+.pc-trace-step.skipped .pc-step-icon,.pc-trace-step.skipped .pc-step-label{color:#9aa0a6}
 .pc-trace-step.insufficient .pc-step-icon,.pc-trace-step.insufficient .pc-step-label{color:#9a6b3f}
 
 .pc-agent{margin-bottom:10px}

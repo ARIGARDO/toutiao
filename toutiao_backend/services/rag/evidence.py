@@ -87,7 +87,7 @@ class EvidenceRegistry:
             label=canonical.group(1) if canonical else raw
             if label not in self.by_label:
                 invalid.append(label)
-                return '[无效引用]'
+                return '（未标注来源）'
             if label not in used: used.append(label)
             return match.group(0)
         # Only exact [E1] syntax is a citation; malformed and linked forms cannot
