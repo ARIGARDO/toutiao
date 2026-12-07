@@ -30,6 +30,7 @@ def parse_args():
     parser.add_argument('--output-price', default='0.15')
     parser.add_argument('--input-reserve', type=int, default=8192)
     parser.add_argument('--output-reserve', type=int, default=2048)
+    parser.add_argument('--skip-from', help='previous results with ok status are skipped')
     parser.add_argument('--c65-confirmed', action='store_true')
     parser.add_argument('--human-review-confirmed', action='store_true')
     parser.add_argument('--cost-authorized', action='store_true')
@@ -49,6 +50,14 @@ async def main():
     source = read_frozen(args.cases, args.sha256)
     cases = validate_dataset([json.loads(line) for line in source.decode('utf-8').splitlines() if line.strip()],
                             require_verified=True)
+    skip = set()
+    if args.skip_from:
+        for line in Path(args.skip_from).read_text(encoding='utf-8').splitlines():
+            if line.strip():
+                row = json.loads(line)
+                if row.get('status') == 'ok':
+                    skip.add(row['id'])
+    cases = [case for case in cases if case.id not in skip]
     settings = load_model_settings()
     model_settings = answer_model_settings(settings, model_id=args.model, output_tokens=args.output_reserve,
                                            declared_provider_max_output=65536)

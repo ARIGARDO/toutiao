@@ -6,6 +6,7 @@ RAGAS 仅使用受控 Bridge，不直接连接供应商。
 """
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import sys
@@ -29,7 +30,8 @@ def parse_args():
     parser.add_argument('--redis-namespace', default='s05eval:admission')
     parser.add_argument('--answer-model', default='agnes-flash')
     parser.add_argument('--judge-model', default='agnes-pro')
-    parser.add_argument('--judge-kind', default='ragas_faithfulness', choices=['ragas_faithfulness', 'basic'])
+    parser.add_argument('--judge-kind', default='ragas_faithfulness',
+                        choices=['ragas_faithfulness', 'basic', 'multi_metric', 'none'])
     parser.add_argument('--answer-max-calls', type=int, default=7)
     parser.add_argument('--judge-max-calls', type=int, default=14)
     parser.add_argument('--answer-max-cost', default='0.01')
@@ -48,6 +50,7 @@ def parse_args():
     parser.add_argument('--human-review-confirmed', action='store_true')
     parser.add_argument('--cost-authorized', action='store_true')
     parser.add_argument('--fake-model', action='store_true', help='offline dry run; never contacts a provider')
+    parser.add_argument('--skip-from', help='previous results; ids with status ok are skipped')
     return parser.parse_args()
 
 
@@ -122,6 +125,13 @@ async def main():
     from evaluation.budget_guard import CallBudget
     from evaluation.executor import AnswerAdapter, SearchAdapter, execute
 
+    skip = set()
+    if args.skip_from:
+        for line in Path(args.skip_from).read_text(encoding='utf-8').splitlines():
+            if line.strip():
+                row = json.loads(line)
+                if row.get('status') == 'ok':
+                    skip.add(row['id'])
     engine = create_async_engine(async_engine.url.set(database=args.database))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     client = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, decode_responses=True)
@@ -153,7 +163,7 @@ async def main():
                                output_price=args.answer_output_price, input_reserve=args.input_reserve,
                                output_reserve=args.output_reserve, model_id=args.answer_model)
     judge_budget = None
-    if args.scheme == 'answer':
+    if args.scheme == 'answer' and args.judge_kind != 'none':
         judge_budget = CallBudget(journal_dir / 'judge-journal.jsonl', max_calls=args.judge_max_calls,
                                   max_cost=args.judge_max_cost, input_price=args.judge_input_price,
                                   output_price=args.judge_output_price, input_reserve=args.input_reserve,
@@ -168,11 +178,26 @@ async def main():
                                         user_id=user_id, authorization=token, conversation_for=conversation_for,
                                         judge_enabled=judge_budget is not None, judge_timeout=args.judge_timeout,
                                         judge_settings=judge_settings if judge_budget else None,
-                                        judge_budget=judge_budget, judge_kind=args.judge_kind)
+                                        judge_budget=judge_budget,
+                                        judge_kind=args.judge_kind if args.judge_kind != 'none' else 'basic')
             else:
                 from datetime import datetime, timezone
                 adapter = SearchAdapter(search, now=datetime.now(timezone.utc), mode=args.scheme)
-            await execute(args.cases, args.output, expected_sha256=args.sha256, adapter=adapter,
+            cases_path = args.cases
+            sha = args.sha256
+            if skip:
+                rows = [json.loads(line) for line in Path(args.cases).read_text(encoding='utf-8').splitlines()
+                        if line.strip()]
+                keep = [row for row in rows if row['id'] not in skip]
+                if not keep:
+                    print(json.dumps({'rows': 0, 'statuses': {}, 'skipped': len(skip)}))
+                    return
+                todo = Path(args.output).with_suffix('.todo.jsonl')
+                todo.write_text('\n'.join(json.dumps(row, ensure_ascii=False) for row in keep) + '\n',
+                                encoding='utf-8')
+                cases_path = str(todo)
+                sha = hashlib.sha256(todo.read_bytes()).hexdigest()
+            await execute(cases_path, args.output, expected_sha256=sha, adapter=adapter,
                           scheme=args.scheme, c65_confirmed=True, human_review_confirmed=True,
                           cost_authorized=True, timeout_seconds=args.timeout_seconds)
     finally:
