@@ -139,7 +139,7 @@ class AgentService:
                 spans = await ContextBuilder(self.search.retrieval.validator).build(evidence, budget=3072)
                 registry = await EvidenceRegistry.register(self.search.retrieval.validator, spans, budget=3072)
                 if registry.items:
-                    result = await GenerationService(self.answer_manager).answer(
+                    result = await GenerationService(getattr(self, 'answer_manager', self.manager)).answer(
                         request.question, registry, memory=memory, model_id=self.model_id,
                         on_delta=on_delta)
             except Exception:
@@ -194,7 +194,7 @@ class AgentService:
         memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
                                            exclude_from_sequence=state['question_sequence'],
                                            expected_last_sequence=state['answer_sequence'])
-        runner = AgentRunner(manager=self.answer_manager, registry=self.registry,
+        runner = AgentRunner(manager=getattr(self, 'answer_manager', self.manager), registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, memory=memory, on_event=on_event, on_delta=on_delta)
         outcome = await runner.run(question=question, user_id=principal.id, news_id=news_id,
@@ -248,7 +248,7 @@ class AgentService:
         if memory is None:
             memory = await self.memory.prepare(principal.id, conversation_id, budget=1536,
                                                exclude_message_id=turn['message_id'])
-        runner = AgentRunner(manager=self.answer_manager, registry=self.registry,
+        runner = AgentRunner(manager=getattr(self, 'answer_manager', self.manager), registry=self.registry,
                              indexer=self.search.retrieval.validator, model_id=self.model_id,
                              budget=budget, now=now, memory=memory, on_event=on_event,
                              step_delay=self.agent_step_delay, on_delta=on_delta)
