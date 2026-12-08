@@ -65,7 +65,9 @@ class ModeRoutingTests(unittest.IsolatedAsyncioTestCase):
         class Execution:
             async def run(self, user, conversation, key, payload, operation):
                 return {'duplicate': True, 'id': 'existing', 'status': 'completed'}
-        with patch('routers.ai_v1.runtime.get', new=AsyncMock(return_value=(Execution(), None))):
+        with patch('routers.ai_v1.runtime.get', new=AsyncMock(return_value=(Execution(), None))), \
+             patch('routers.ai_v1.runtime.get_agent', new=AsyncMock(return_value=object())), \
+             patch('routers.ai_v1.ConversationStore.state', new=AsyncMock(return_value={'model_id':'test'})):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
                 response = await client.post('/api/v1/ai/conversations/c/stream',
                                              headers={'Authorization': 't', 'Idempotency-Key': 'x' * 16},
@@ -87,7 +89,8 @@ class ModeRoutingTests(unittest.IsolatedAsyncioTestCase):
                 return {'status': 'complete', 'answer': '回答', 'citations': [], 'route': 'agent',
                         'tool_trace': [], 'budget': {}, 'usage': None, 'usage_source': 'unknown'}
         with patch('routers.ai_v1.runtime.get', new=AsyncMock(return_value=(Execution(), None))), \
-             patch('routers.ai_v1.runtime.get_agent', new=AsyncMock(return_value=Agent())):
+             patch('routers.ai_v1.runtime.get_agent', new=AsyncMock(return_value=Agent())), \
+             patch('routers.ai_v1.ConversationStore.state', new=AsyncMock(return_value={'model_id':'test'})):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
                 response = await client.post('/api/v1/ai/conversations/c/stream',
                                              headers={'Authorization': 't', 'Idempotency-Key': 'y' * 16},
@@ -110,13 +113,14 @@ class ModeRoutingTests(unittest.IsolatedAsyncioTestCase):
                         'tool_trace': [], 'budget': {}, 'usage': None, 'usage_source': 'unknown'}
         agent = Agent()
         with patch('routers.ai_v1.runtime.get', new=AsyncMock(return_value=(Execution(), None))), \
-             patch('routers.ai_v1.runtime.get_agent', new=AsyncMock(return_value=agent)):
+             patch('routers.ai_v1.runtime.get_agent', new=AsyncMock(return_value=agent)), \
+             patch('routers.ai_v1.ConversationStore.state', new=AsyncMock(return_value={'model_id':'test'})):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
                 response = await client.post('/api/v1/ai/conversations/c/stream',
                                              headers={'Authorization': 't', 'Idempotency-Key': 'z' * 16},
                                              json={'question': '对比两篇报道', 'mode': 'auto'})
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(agent.force_route, 'agent')
+        self.assertIsNone(agent.force_route)
 
     async def test_invalid_mode_rejected(self):
         app = self._app()

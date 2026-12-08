@@ -33,6 +33,12 @@ class ModelWhitelistTests(unittest.TestCase):
         data['models'][0]['capabilities']['structured_method']=None
         with self.assertRaises(HTTPException): verified_model(settings(data),'agnes-flash')
 
+    def test_configured_ollama_model_is_selectable(self):
+        data=settings_data()
+        data['default_model']='ollama-qwen3'
+        data['models'][0].update(id='ollama-qwen3',model='qwen3:8b')
+        self.assertEqual(verified_model(settings(data),'ollama-qwen3').model,'qwen3:8b')
+
 
 @unittest.skipUnless(os.getenv('S05_MYSQL_TESTS')=='1','isolated MySQL required')
 class ApiTests(unittest.IsolatedAsyncioTestCase):

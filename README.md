@@ -1,131 +1,129 @@
-# 新闻资讯项目
+# 新闻资讯与 AI 助手
 
-Vue 前端位于 [`xwzx-news`](xwzx-news)，FastAPI 后端位于 [`toutiao_backend`](toutiao_backend)。本地 MySQL 和 Redis 由 `compose.local.yaml` 启动。
+一个以新闻阅读和新闻问答为核心的项目：前端使用 Vue 3、Vite 和 Vant；后端使用 FastAPI、MySQL、Redis 和 Qdrant。AI 助手支持会话、多轮上下文、新闻检索、来源引用及受限工具调用。对整个新闻分类的逐条介绍可读取数据库中的对应分类；简要列表每页最多 50 条，详细原文摘录每页最多 10 条，支持继续查看下一页。
 
-## 本地启动
+## 项目结构
 
-需要 Docker Compose、Python 3.12 和 Node.js 22（22.12 或更新版本）。在项目根目录执行：
+```text
+toutiao_frontend/       Vue 前端
+toutiao_backend/        FastAPI 后端、模型适配、检索与 Agent
+compose.local.yaml      本地 MySQL 和 Redis
+compose.indexing.yaml   本地 Qdrant
+scripts/                项目辅助脚本
+```
+
+`.env`、`.runtime/`、本地模型配置、模型文件、索引和 `docs/` 均不随仓库提供。新闻内容来自配置的数据库与索引，**不是实时新闻源**；能否回答某个时间的问题取决于实际数据覆盖范围。
+
+## 环境要求
+
+- Python 3.12、Node.js 22.12 或更高版本。
+- Docker 及 Docker Compose；本地启动使用 MySQL 8.4、Redis 7 和 Qdrant 1.20。
+- AI 问答还需要可访问的模型服务、嵌入模型、重排模型及已构建的新闻索引。模型和索引文件需要自行准备。
+
+## 本地运行
+
+以下命令在项目根目录执行。已有 `.env` 或数据库时，保留原文件和数据，不要重复复制覆盖。
+
+### 1. 启动基础服务
 
 ```bash
 cp .env.example .env
-# 编辑 .env，为 MySQL 管理员和应用账号设置各自的密码
-docker compose -p toutiao-local -f compose.local.yaml up -d
+# 编辑根目录 .env，分别设置 MYSQL_ROOT_PASSWORD 和 MYSQL_PASSWORD
+
+docker compose -p toutiao-local -f compose.local.yaml -f compose.indexing.yaml up -d
 ```
 
-在根目录开一个终端启动后端。把后端 `.env` 中的 `DB_USER` 改为 `toutiao`，将 `DB_PASSWORD` 填成根目录 `.env` 中的 `MYSQL_PASSWORD`。
+MySQL、Redis 和 Qdrant 分别监听本机 `3306`、`6379` 和 `16333`。Compose 中的 Qdrant 使用 `.runtime/qdrant-compose/`；如果已有索引存放在其他目录，需要使用原有服务或调整挂载，避免误认为新目录包含旧索引。
+
+### 2. 配置并启动后端
 
 ```bash
 cd toutiao_backend
 cp .env.example .env
-# 修改 DB_USER 和 DB_PASSWORD
+# 编辑 .env：DB_USER=toutiao，DB_PASSWORD 与根目录 MYSQL_PASSWORD 一致
 python3.12 -m venv .venv
 source .venv/bin/activate
-python -m pip install -r requirements.txt
-# 等待 MySQL 就绪后运行
+pip install -r requirements-s06.txt
 python init_db.py
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+python scripts/init_conversations.py
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-另开终端，在项目根目录启动前端：
+上述初始化只创建所需表结构，不会导入新闻。使用现有数据库前，请确认连接信息和原有表结构。若要使用 AI 问答，还需先完成下面的模型与索引配置，再重启后端。
+
+### 3. 启动前端
 
 ```bash
-cd xwzx-news
+cd toutiao_frontend
 npm ci
 npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-前端地址为 <http://127.0.0.1:5173>，接口文档为 <http://127.0.0.1:8000/docs>。
+打开 [http://127.0.0.1:5173](http://127.0.0.1:5173)。后端接口文档位于 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)，可通过 `/health/live` 和 `/health/ready` 检查服务状态。
 
-`init_db.py` 创建空表。若有现成的新闻 SQL，应按该 SQL 的表结构和导入要求初始化数据库。`.runtime/` 存放本地数据库文件、备份和日志。
+## AI 模型配置
 
-AI 问答可在本地 `xwzx-news/.env.local` 中通过 `VITE_DASHSCOPE_API_KEY` 配置。Vite 会把这个值发给浏览器，仅用于个人本地开发。
+正式会话读取 `toutiao_backend/config/llm_models.local.json`，该文件不提交。可从 `config/llm_models.example.json` 复制后修改：设置 `default_model`、模型 ID、协议、模型名、Base URL、凭据环境变量名和经过验证的能力。新会话使用默认模型；已有会话保留原模型。
 
-## 接口一览
+示例配置中能力默认关闭，必须根据实际模型验证后设置。后端 `.env` 或进程环境应提供配置中的密钥变量，**配置文件只写变量名，不写密钥**。例如 Agnes 可使用其兼容 API 地址和独立密钥变量；本机 Ollama 可使用 `http://127.0.0.1:11434/v1`、本地模型名和非空占位密钥。模型需支持项目使用的流式、结构化输出；Agent 路径还需工具调用能力。
 
-统一响应格式：
+```bash
+cd toutiao_backend
+cp config/llm_models.example.json config/llm_models.local.json
+# 编辑 llm_models.local.json 和后端 .env；不要提交真实密钥
+.venv/bin/python scripts/llm_smoke.py --list
+```
+
+`--list` 不发起模型请求；需要真实请求时可运行 `python scripts/llm_smoke.py --live --mode stream`，并注意服务商计费。
+
+## 新闻索引配置
+
+AI 检索需要本地 `BAAI/bge-large-zh-v1.5` 嵌入模型、`BAAI/bge-reranker-base` 重排模型、各文件的 SHA-256 清单，以及 Qdrant 中与当前数据库和模型配置匹配的索引。项目启动时会校验清单；模型文件、清单和索引应来自可信来源并由部署者维护。
+
+索引配置是一个 JSON 文件，字段示例：
 
 ```json
-{ "code": 200, "message": "success", "data": {} }
+{
+  "qdrant_url": "http://127.0.0.1:16333",
+  "alias": "news_chunks",
+  "version": "v1",
+  "embedding_path": "/absolute/path/to/bge-large-zh-v1.5",
+  "model_manifest": "/absolute/path/to/models-verified.json",
+  "device": "auto"
+}
 ```
 
-### 用户 `/api/user`
+清单为 JSON 数组，分别包含上述两个模型的 `model` 和 `sha256` 对象；`sha256` 将模型目录内的相对文件路径映射为对应的 SHA-256 值。嵌入模型的清单参与索引身份计算，重排模型文件在启动时校验。若使用旧数据的本地时间映射，可在索引配置中额外设置 `legacy_manifest`；应根据实际数据准备，不要沿用其他数据库的映射。
 
-| 方法 | 路径 | 说明 | 认证 |
-| --- | --- | --- | --- |
-| POST | `/api/user/register` | 注册并返回 token | 否 |
-| POST | `/api/user/login` | 登录并返回 token | 否 |
-| GET | `/api/user/info` | 获取当前用户信息 | 是 |
+在后端 `.env` 中设置绝对路径：
 
-错误响应示例：
-
-```json
-{ "code": 401, "message": "无效的令牌或令牌已过期", "data": null }
+```dotenv
+AI_INDEX_CONFIG=/absolute/path/to/index.json
+AI_RERANKER_PATH=/absolute/path/to/bge-reranker-base
 ```
 
-### 新闻 `/api/news`
+首次准备好数据与模型后，可在 `toutiao_backend` 中运行：
 
-| 方法 | 路径 | 说明 | 认证 |
-| --- | --- | --- | --- |
-| GET | `/api/news/categories` | 新闻分类列表 | 否 |
-| GET | `/api/news/list?categoryId=1&page=1&pageSize=10` | 分类下新闻分页列表 | 否 |
-| GET | `/api/news/detail?id=1` | 新闻详情（自动累加浏览量，返回相关推荐） | 否 |
-
-其中 `/api/news/list` 返回 `list` / `total` / `hasMore`，便于移动端做上拉加载。
-
-### 认证方式
-
-登录后获取的 token 需放在请求头：
-
-```
-Authorization: <token>
+```bash
+python scripts/index_news.py init --config /absolute/path/to/index.json
+python scripts/index_news.py build --config /absolute/path/to/index.json
 ```
 
-token 有效期 7 天，存储于 `user_token` 表，过期后需重新登录。
+`build` 会构建索引并切换相应别名；已有生产数据或索引时先核对配置。重启后端使环境变量生效。AI 问答使用登录后的 `/api/v1/ai` 会话接口；旧 `/api/ai` 接口已停用。
 
-## 设计说明
+## 验证与开发
 
-- **全局异常处理**：`register_exception_handlers` 按「子类在前、父类在后」的顺序注册 `HTTPException` → `IntegrityError` → `SQLAlchemyError` → `Exception`，业务异常与数据库异常分别映射为 4xx / 5xx。
-- **密码安全**：入库前使用 bcrypt 哈希，明文密码不落库、不记录日志。
-- **索引设计**：`username` / `phone` / `token` 建唯一索引，新闻表按 `category_id` 与 `publish_time` 建索引以支撑分类查询与时间排序。
+```bash
+# 后端：在 toutiao_backend 中
+PYTHONPATH=tests:. python -m unittest tests.test_query_understanding tests.test_agent_graph tests.test_search tests.test_temporal -q
 
-## 开发规范
+# 前端：在 toutiao_frontend 中
+node --test tests/answer-format.test.js tests/ai-stream.test.js
+npm run build
+```
 
-- 提交信息遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)：`feat:` / `fix:` / `refactor:` / `docs:` / `chore:` …
-- 新增接口需同步更新 `test_main.http` 与本文档的接口清单。
-- 数据库操作必须写在 `crud` 层，路由层不直接构造 SQL。
+浏览器测试及隔离数据库测试的依赖和运行方式见 `toutiao_frontend/tests/README.md`。AI 输出依赖新闻库、索引和模型，引用校验不等于对新闻事实进行独立核实；使用者应查看原文。
 
 ## 许可
 
 [MIT License](LICENSE)
-
-
-## S01 独立模型适配验证
-
-统一模型适配暂通过后端独立入口验证，现有 `/api/ai/chat` 在 S05 再接入。
-使用现有后端虚拟环境安装 `requirements.txt`，复制
-`toutiao_backend/config/llm_models.example.json` 为同目录的
-`llm_models.local.json`，配置白名单模型、`openai` 或 `anthropic` 协议、
-Base URL、密钥环境变量名及已验证的能力。实际密钥仅放后端 `.env` 或进程环境。
-能力未知时保持关闭，未知上下文/计数器保持 `null`/`unknown`；
-`max_output_tokens` 是本应用输出预算，不代表供应商最大容量。
-
-在 `toutiao_backend` 下执行：
-
-```bash
-python -m unittest discover -s tests -p 'test_llm*.py' -v
-python scripts/llm_smoke.py --list
-# 明确执行少量人工文本的真实请求；不使用新闻数据
-python scripts/llm_smoke.py --live --mode stream
-```
-
-独立入口支持 `generate`、`stream`、`structured`、`tools`、`cancel`；工具兼容性
-验证只检查模型返回的工具名与参数，不执行工具。使用流式接口的调用方必须用
-`contextlib.aclosing` 或 `finally: await stream.aclose()` 关闭迭代器。
-总预算包含消费暂停时间，在下一次拉取时检查，不取消消费方自身任务。
-本地证据位于不提交的 `docs/`；私有模型配置也已忽略。
-
-
-S01 合成兼容性冒烟使用 Qdrant Server/client `1.20.0`；可对一次性本地服务执行
-`python scripts/qdrant_smoke.py --url http://127.0.0.1:16333`。
-脚本创建随机命名的测试 Collection，验证原生全文 BM25、多语言中文、RRF、
-日期过滤及区间边界，然后删除测试 Collection；不导入真实新闻、不创建业务索引。

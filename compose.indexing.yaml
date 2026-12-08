@@ -1,0 +1,15 @@
+# Apply together with compose.local.yaml after reviewing local ports and storage.
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.20.0
+    ports:
+      - "127.0.0.1:16333:6333"
+    volumes:
+      - ./.runtime/qdrant-compose:/qdrant/storage
+    environment:
+      QDRANT__TELEMETRY_DISABLED: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 3s
+      retries: 6

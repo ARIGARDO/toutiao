@@ -51,6 +51,7 @@ class ToolContext:
     news_id: int | None = None
     category_id: int | None = None
     mode: str = 'auto'
+    publication_scope: object | None = None
 
 
 @dataclass
@@ -81,7 +82,11 @@ def format_stats_result(metric, data, criteria=None, queried_at=None):
         body = '按月发布数量：' + '、'.join(parts) + '。' if parts else '当前没有按月统计数据。'
     else:
         body = '统计结果已生成。'
-    return body + '统计范围为知识库收录内容，不代表外部真实总量。'
+    scope = criteria or {}
+    period = ''
+    if scope.get('date_from') or scope.get('date_to'):
+        period = f"统计日期：{scope.get('date_from') or '不限'}至{scope.get('date_to') or '不限'}（含首尾日期）。"
+    return body + period + '统计范围为知识库收录内容，不代表外部真实总量。'
 
 
 def _clip(value, limit=MAX_SUMMARY):
@@ -112,9 +117,10 @@ class SearchNewsTool:
 
     async def __call__(self, args: SearchNewsArgs, ctx: ToolContext, *, budget=None, now=None):
         news_id, category_id = _scope(ctx)
+        kwargs = {'publication_scope':ctx.publication_scope} if ctx.publication_scope is not None else {}
         result = await self.coordinator.search(
             args.query, now=now or datetime.now(timezone.utc), mode='hybrid_rerank',
-            top_k=args.top_k, news_id=news_id, category_id=category_id, rewrite=False)
+            top_k=args.top_k, news_id=news_id, category_id=category_id, rewrite=False, **kwargs)
         status = result.get('status')
         if status == 'ok':
             evidence = []
@@ -138,6 +144,10 @@ class SearchNewsTool:
                               summary=_clip(summary),
                               data={'count': len(evidence), 'index_version': result.get('index_version'),
                                     'strategy': result.get('strategy')})
+        if status == 'out_of_coverage':
+            return ToolResult(status='out_of_coverage', error_code='out_of_coverage',
+                              summary='指定时间不在新闻索引覆盖范围内',
+                              data={'coverage':result.get('coverage'), 'time_source':result.get('time_source')})
         if status == 'no_evidence':
             return ToolResult(status='no_evidence', summary='未检索到相关证据',
                               data={'count': 0, 'index_version': result.get('index_version')})
@@ -164,6 +174,11 @@ class NewsDetailTool:
         doc = await self.source.read(args.news_id)
         if doc is None:
             return ToolResult(status='not_found', error_code='not_found', summary='新闻不存在')
+        publication_scope = getattr(ctx, 'publication_scope', None)
+        if publication_scope is not None:
+            moment = doc.publish_time
+            if moment is None or not publication_scope.start <= moment < publication_scope.end:
+                raise ToolArgumentError('scope_violation')
         text = doc.clean.text[:MAX_DETAIL]
         evidence = []
         if self.indexer is not None:
@@ -200,8 +215,9 @@ class NewsStatsTool:
 
     def _filters(self, args, ctx):
         clauses = []
-        if args.category_id is not None:
-            clauses.append(News.category_id == args.category_id)
+        _, category_id = _scope(ctx, category_id=args.category_id)
+        if category_id is not None:
+            clauses.append(News.category_id == category_id)
         if args.date_from is not None:
             clauses.append(News.publish_time >= datetime.combine(date.fromisoformat(args.date_from), datetime.min.time()))
         if args.date_to is not None:
@@ -221,7 +237,8 @@ class NewsStatsTool:
             raise ToolArgumentError('invalid_time_range')
         clauses = self._filters(args, ctx)
         queried_at = (now or datetime.now(timezone.utc)).isoformat()
-        criteria = {'metric': args.metric, 'category_id': args.category_id,
+        _, scoped_category = _scope(ctx, category_id=args.category_id)
+        criteria = {'metric': args.metric, 'category_id': scoped_category,
                     'date_from': args.date_from, 'date_to': args.date_to,
                     'scope': 'knowledge_base_only'}
         async with self.sessions() as session:

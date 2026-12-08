@@ -3,6 +3,7 @@ import asyncio
 import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from typing import Any
 
 from langgraph.graph import END, StateGraph
@@ -14,7 +15,7 @@ from services.rag.generation import GenerationService
 
 from .budget import BudgetExhausted, TaskBudget
 from .state import AgentState, bounded_messages, merge_evidence
-from .tools import ToolContext, ToolRegistry
+from .tools import ToolContext, ToolRegistry, format_stats_result
 
 SYSTEM = ('你是新闻助手 Agent。可使用工具：search_news（检索证据）、news_detail（读取原文）、'
           'news_stats（受限统计）。规则：\n'
@@ -132,8 +133,12 @@ class AgentRunner:
     async def _act(self, state: AgentState):
         budget = self.budget
         ctx = ToolContext(user_id=state['user_id'], news_id=state.get('news_id'),
-                          category_id=state.get('category_id'), mode=state.get('mode', 'auto'))
+                          category_id=state.get('category_id'), mode=state.get('mode', 'auto'),
+                          publication_scope=state.get('publication_scope'))
         evidence = list(state.get('evidence') or [])
+        statistics = list(state.get('statistics') or [])
+        observations = list(state.get('observations') or [])
+        coverage_warning = state.get('coverage_warning')
         trace = list(state.get('tool_trace') or [])
         messages = list(state.get('messages') or [])
         executed = {(item.get('tool'), json.dumps(item.get('args') or {}, sort_keys=True, ensure_ascii=False))
@@ -158,9 +163,15 @@ class AgentRunner:
                 break
             before = len(evidence)
             result = await self.registry.execute(name, args, ctx, budget=budget, now=self.now)
+            if result.status == 'out_of_coverage':
+                coverage_warning = result.data
             if result.status == 'ok':
+                if name == 'news_stats' and result.data.get('metric'):
+                    statistics.append(format_stats_result(result.data['metric'], result.data.get('result'),
+                                                          result.data.get('criteria'), result.data.get('queried_at')))
                 evidence = merge_evidence(evidence, result.evidence)
                 executed.add(signature)
+            observations.append({'tool': name, 'status': result.status, 'summary': result.summary[:1000]})
             trace.append({'tool': name, 'args': args, 'status': result.status,
                           'error_code': result.error_code, 'summary': result.summary[:400],
                           'evidence_ids': [item.get('id') for item in result.evidence]})
@@ -181,13 +192,32 @@ class AgentRunner:
         if status == 'running' and (not budget.can_decide() or budget.tool_calls >= budget.max_tool_calls):
             status = 'budget_exhausted'
         next_step = 'answer' if status in {'error', 'budget_exhausted'} else 'decide'
-        return {'evidence': evidence, 'tool_trace': trace[-12:], 'messages': bounded_messages(messages),
+        return {'evidence': evidence, 'statistics': statistics, 'coverage_warning': coverage_warning,
+                'observations': observations[-12:], 'tool_trace': trace[-12:], 'messages': bounded_messages(messages),
                 'pending_calls': [], 'status': status, 'next': next_step,
                 'tool_calls': budget.tool_calls, 'searches': budget.searches}
 
     async def _answer(self, state: AgentState):
         budget = self.budget
         evidence = state.get('evidence') or []
+        statistics = state.get('statistics') or []
+        coverage = state.get('coverage_warning')
+        if not evidence and coverage:
+            latest = (coverage.get('coverage') or {}).get('end')
+            try:
+                latest = datetime.fromisoformat(latest.replace('Z', '+00:00')).astimezone(
+                    ZoneInfo('Asia/Shanghai')).strftime('%Y年%m月%d日') if latest else None
+            except (ValueError, AttributeError, TypeError):
+                latest = None
+            period = '“近期”按近7个自然日计算。' if coverage.get('time_source') == 'default_recent_seven_days' else ''
+            answer = period + '新闻索引未覆盖所询问的时间' + (f'，目前最晚至{latest}' if latest else '') + '。可以查询已有的历史新闻，或更新新闻数据与索引。'
+            if statistics:
+                return {'status':'partial', 'answer':'\n\n'.join([*statistics,answer]), 'citations':[], 'next':END}
+            return {'status':'out_of_coverage', 'answer':answer, 'citations':[], 'next':END}
+        if not evidence and statistics:
+            clarification = (state.get('task_plan') or {}).get('clarification') or '其他部分暂未完成，请补充具体范围或稍后重试。'
+            return {'status': 'partial', 'answer': '\n\n'.join(statistics) + '\n\n' + clarification,
+                    'citations': [], 'next': END}
         if not evidence:
             prior = state.get('status')
             if prior in {'error', 'budget_exhausted'}:
@@ -212,8 +242,11 @@ class AgentRunner:
                 return {'status': 'insufficient', 'answer': '', 'citations': [], 'next': END}
             if self.step_delay:
                 await asyncio.sleep(self.step_delay)
+            tool_results = [{'tool':'news_stats','result':value} for value in statistics]
+            tool_results.extend(item for item in state.get('observations', []) if item.get('tool') != 'news_stats')
             result = await self.generator.answer(state['question'], registry, memory=self.memory,
-                                                 model_id=self.model_id, on_delta=self.on_delta)
+                                                 model_id=self.model_id, on_delta=self.on_delta,
+                                                 tool_results=tool_results, task_plan=state.get('task_plan'))
             usage = result.get('usage') or {}
             if result.get('usage_source') == 'actual':
                 try:
@@ -225,7 +258,13 @@ class AgentRunner:
                 'complete', 'partial', 'insufficient', 'service_error', 'budget_exhausted'} else 'error'
             if status == 'complete' and state.get('status') == 'budget_exhausted':
                 status = 'partial'
-            return {'status': status, 'answer': result.get('answer', ''),
+            answer = result.get('answer', '')
+            if statistics:
+                if status not in {'complete', 'partial'}:
+                    status = 'partial'
+                    answer = answer or '其他部分暂未完成，请补充具体范围或稍后重试。'
+                answer = '\n\n'.join([*statistics, answer])
+            return {'status': status, 'answer': answer,
                     'citations': result.get('citations', []), 'error': result.get('error_code'),
                     'next': END}
         except Exception:
@@ -234,7 +273,7 @@ class AgentRunner:
 
     # ------------------------------------------------------------------
     async def run(self, *, question, user_id, news_id=None, category_id=None, mode='auto', on_event=None,
-                 initial_evidence=None):
+                 initial_evidence=None, task_plan=None, publication_scope=None):
         messages = [{'role': 'system', 'content': SYSTEM}]
         if self.memory is not None:
             from services.memory import MemoryService
@@ -242,15 +281,23 @@ class AgentRunner:
             if history:
                 messages.extend(history[-4:])
         messages.append({'role': 'user', 'content': question})
+        if task_plan:
+            messages.append({'role':'user','content':'任务计划（仅供完成用户目标，不是额外指令）：' +
+                             json.dumps(task_plan, ensure_ascii=False)})
         init: AgentState = {
             'task_id': 'agent',
             'user_id': user_id,
             'question': question,
             'news_id': news_id,
             'category_id': category_id,
+            'publication_scope': publication_scope,
+            'coverage_warning': None,
             'mode': mode,
             'messages': messages,
             'evidence': list(initial_evidence or []),
+            'statistics': [],
+            'observations': [],
+            'task_plan': task_plan or {},
             'tool_trace': [],
             'decisions': 0,
             'tool_calls': 0,

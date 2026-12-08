@@ -19,6 +19,7 @@ starlette==1.6.0
 typing_extensions==4.16.0
 redis==8.2.0
 cryptography==50.0.2
+httpx==0.28.1
 
 # S01 model adapters and compatibility client (no Agent/evaluation extras)
 -c constraints-s01.txt

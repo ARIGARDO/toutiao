@@ -35,6 +35,16 @@ class RouterRuleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.route, 'agent')
         self.assertEqual(decision.source, 'llm')
 
+    async def test_model_decides_complete_request_before_heuristic(self):
+        class Manager:
+            async def structured(self, messages, schema, model_id=None):
+                self.messages = messages
+                return SimpleNamespace(structured=schema(route='agent', reason='多个目标'))
+        manager = Manager()
+        result = await Router(manager).decide('按月统计并介绍新闻', context='此前的对话')
+        self.assertEqual(result.route, 'agent')
+        self.assertIn('此前的对话', manager.messages[-1]['content'])
+
     async def test_llm_failure_falls_back_to_rag(self):
         class BrokenManager:
             async def structured(self, *args, **kwargs):

@@ -23,15 +23,15 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: toutiao_backend/requirements.txt
+          cache-dependency-path: toutiao_backend/requirements*.txt
 
       - name: 安装依赖
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements-s06.txt
 
       - name: 编译检查
-        run: python -m compileall -q cache config crud models routers schemas utils main.py init_db.py
+        run: python -m compileall -q cache config crud models routers schemas services utils main.py init_db.py
 
       - name: 应用导入校验
         env:
@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: xwzx-news
+        working-directory: toutiao_frontend
 
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +59,6 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: xwzx-news/package-lock.json
+          cache-dependency-path: toutiao_frontend/package-lock.json
       - run: npm ci
       - run: npm run build

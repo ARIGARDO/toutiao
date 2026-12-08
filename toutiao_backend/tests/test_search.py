@@ -33,11 +33,39 @@ class CoordinatorTests(IsolatedAsyncioTestCase):
         self.assertEqual(fields['publish_time'].range.gte, datetime(2022,12,31,16,tzinfo=timezone.utc))
         self.assertEqual(fields['publish_time'].range.lt, datetime(2023,12,31,16,tzinfo=timezone.utc))
 
+    async def test_unclear_date_semantics_still_searches_without_publication_filter(self):
+        from services.rag.temporal import TimeMeaning
+        self.manager.structured.return_value=SimpleNamespace(structured=TimeMeaning(meaning='unclear'))
+        result=await self.coordinator.search('梳理2024年全国两会的主要议程时间线',now=NOW)
+        self.assertEqual(result['status'],'no_evidence')
+        self.assertEqual(result['time_kind'],'unconstrained')
+        self.assertIsNone(self.retrieval.search.await_args.kwargs['criteria'])
+        self.assertIn('2024年',self.retrieval.search.await_args.args[0])
+
+    async def test_agent_query_cannot_drop_original_publication_scope(self):
+        from services.rag.temporal import parse_time
+        scope=parse_time('近期社会民生领域的新闻',now=NOW)
+        outside=await self.coordinator.search('社会 民生',now=NOW,publication_scope=scope)
+        self.assertEqual(outside['status'],'out_of_coverage')
+        self.assertEqual(outside['time_source'],'default_recent_seven_days')
+        self.retrieval.search.assert_not_awaited()
+        self.coordinator.coverage.return_value=(datetime(2020,1,1,tzinfo=timezone.utc),
+                                                datetime(2026,12,3,tzinfo=timezone.utc))
+        result=await self.coordinator.search('社会 民生',now=NOW,publication_scope=scope)
+        self.assertEqual(result['status'],'no_evidence')
+        fields=self.retrieval.search.await_args.kwargs['criteria'].must
+        self.assertEqual(fields[0].key,'publish_time')
+        self.assertEqual(fields[0].range.gte,scope.start)
+        self.assertEqual(fields[0].range.lt,scope.end)
+
     async def test_event_does_not_filter_publication(self):
         await self.coordinator.search('2023年发生的事件', now=NOW)
         self.assertIsNone(self.retrieval.search.await_args.kwargs['criteria'])
 
     async def test_outside_coverage_empty_and_failure_are_distinct(self):
+        recent = await self.coordinator.search('最近科技领域有哪些重要新闻？', now=NOW)
+        self.assertEqual(recent['status'], 'out_of_coverage')
+        self.assertEqual(recent['time_source'], 'default_recent_seven_days')
         outside = await self.coordinator.search('今天发布的新闻', now=NOW)
         self.assertEqual(outside['status'], 'out_of_coverage')
         self.retrieval.search.assert_not_awaited()

@@ -83,6 +83,8 @@ async def official_model(config: ModelConfig, policy: CallPolicy):
                       max_tokens=config.max_output_tokens, max_retries=0,
                       http_client=sync_client, http_async_client=async_client,
                       timeout=policy.first_content_timeout, cache=False)
+        if config.reasoning_effort is not None:
+            common['reasoning_effort'] = config.reasoning_effort
         if config.protocol == 'openai':
             model = ChatOpenAI(**common, use_responses_api=False, stream_usage=True, http_socket_options=())
         else:

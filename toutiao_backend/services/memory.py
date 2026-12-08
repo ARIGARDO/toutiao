@@ -83,7 +83,11 @@ class MemoryService:
                 ConversationSummary.model_id==conversation.model_id,ConversationSummary.valid.is_(True))
                 .order_by(ConversationSummary.through_sequence.desc(),ConversationSummary.created_at.desc())
                 .limit(1))).scalar_one_or_none()
+            latest_assistant = next((row for row in reversed(rows) if row.role == 'assistant'), None)
+            latest_scope = latest_assistant.request_scope if latest_assistant else None
+            pending_task = latest_scope.get('pending_task') if isinstance(latest_scope, dict) else None
             return {'revision':conversation.revision,'model_id':conversation.model_id,'messages':messages,
+                    'pending_task':pending_task,
                     'summary_id':summary.id if summary else None,'summary':summary.content if summary else None,
                     'through':summary.through_sequence if summary else 0}
 

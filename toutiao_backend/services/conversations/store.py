@@ -1,4 +1,5 @@
 """Short-transaction, owner-scoped conversation mutations and reads."""
+import re
 from sqlalchemy import select, update
 from datetime import datetime, timezone
 from models.conversation import Conversation, ChatMessage, AnswerVersion, ConversationSummary, CitationSnapshot
@@ -108,6 +109,10 @@ class ConversationStore:
                         'publish_time':item.publish_time.isoformat()+'Z' if item.publish_time else None,
                         'text':item.text,'start':item.start,'end':item.end,
                         'source_status':'unknown','snapshot':True})
+                # Labels are numeric identifiers: E2 must precede E10 in long catalogues.
+                for items in citations.values():
+                    items.sort(key=lambda item: (0, int(item['label'][1:]))
+                               if re.fullmatch(r'E[1-9]\d*', item['label']) else (1, item['label']))
             return [{'id':r.id,'sequence':r.sequence,'role':r.role,
                      'content':latest[r.id].content if r.id in latest else r.content,
                      'answer_version_id':latest[r.id].id if r.id in latest else None,
@@ -171,7 +176,7 @@ class ConversationStore:
             scope['_resolved']=resolution
             message.request_scope=scope
 
-    async def commit_answer(self,user_id,conversation_id,turn,answer,citations,*,request_id=None,trace=None):
+    async def commit_answer(self,user_id,conversation_id,turn,answer,citations,*,request_id=None,trace=None,task_state=None):
         _text(answer,60000)
         if not isinstance(citations,(list,tuple)):
             raise ValueError('invalid citations')
@@ -184,9 +189,11 @@ class ConversationStore:
                 .limit(1))).scalar_one_or_none()
             if latest is None or latest.id!=turn['message_id'] or latest.role!='user':
                 raise RuntimeError('conversation turn changed')
+            scope = {}
+            if trace: scope['trace'] = trace
+            if task_state is not None: scope['pending_task'] = task_state
             row=ChatMessage(conversation_id=conversation.id,sequence=conversation.next_sequence,
-                            role='assistant',content=answer,
-                            request_scope={'trace': trace} if trace else None)
+                            role='assistant',content=answer, request_scope=scope or None)
             session.add(row); conversation.next_sequence+=1; conversation.revision+=1
             await session.flush()
             version=AnswerVersion(message_id=row.id,version=1,content=answer,status='completed',

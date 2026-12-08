@@ -44,6 +44,7 @@ class ModelConfig(StrictConfig):
     base_url: str
     api_key_env: str = Field(pattern=r'^[A-Za-z_][A-Za-z0-9_]*$')
     max_output_tokens: int = Field(gt=0, le=1000000)
+    reasoning_effort: Literal['none','low','medium','high'] | None = None
     capabilities: Capabilities
 
     @field_validator('model', 'label')

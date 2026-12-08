@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from services.rag.evidence import Evidence, EvidenceRegistry
-from services.rag.generation import AnswerDraft, GenerationService, plain_output, answer_model_settings, streamed_answer_prefix
+from services.rag.generation import AnswerDraft, GenerationService, plain_output, answer_model_settings, streamed_answer_prefix, strip_statistic_news_citations
 from tests.test_llm_conf import settings
 
 
@@ -100,6 +100,21 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             answer_model_settings(original,output_tokens=2048,declared_provider_max_output=10000)
 
+    async def test_partial_explanation_is_saved_at_end_without_duplicates(self):
+        result = await GenerationService(manager('已核实的事实[E1]', status='partial')).answer('测试', registry())
+        self.assertTrue(result['answer'].endswith('说明：部分问题缺少可核实的证据。'))
+        result = await GenerationService(manager('已核实的事实[E1]。缺少其他数据。', status='partial')).answer('测试', registry())
+        self.assertNotIn('说明：部分问题缺少可核实的证据。', result['answer'])
+        result = await GenerationService(manager('事实[E1] 错误引用[E999]')).answer('测试', registry())
+        self.assertTrue(result['answer'].endswith('说明：部分引用无法核验，已移除无效引用。'))
+
+    def test_aggregate_statistics_are_not_attributed_to_news(self):
+        stats=[{'tool':'news_stats','result':'知识库共有 403 条新闻。'}]
+        text='知识库共有 **403** 条新闻[E1]。工程坝高247米[E1]。'
+        self.assertEqual(strip_statistic_news_citations(text,stats),
+                         '知识库共有 **403** 条新闻。工程坝高247米[E1]。')
+        self.assertEqual(strip_statistic_news_citations('工程坝高247米[E1]',stats), '工程坝高247米[E1]')
+
     async def test_citations_fail_closed_and_budget(self):
         model=manager('自编事实[E1]，虚构[E999]')
         result=await GenerationService(model).answer('测试',registry())
@@ -110,11 +125,23 @@ class GenerationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['status_source'],'invalid_reference_guard')
         self.assertEqual(result['output_reserved'],256)
         model=manager('没有引用的推测')
-        self.assertEqual((await GenerationService(model).answer('测试',registry()))['status'],'insufficient')
+        fallback=await GenerationService(model).answer('测试',registry())
+        self.assertEqual(fallback['status'],'partial')
+        self.assertEqual(fallback['reason'],'extractive_fallback')
+        self.assertNotIn('没有引用的推测',fallback['answer'])
+        self.assertIn('正文',fallback['answer'])
+        self.assertEqual(fallback['citations'][0].label,'E1')
         model=manager('正文[E1]',capacity=1000)
         with self.assertRaises(ValueError):
             await GenerationService(model).answer('测试',registry())
         model.structured.assert_not_awaited()
+
+    async def test_cited_partial_is_not_discarded_for_insufficient_status(self):
+        model=manager('已知内容[E1]，其他细节尚不清楚。',status='insufficient')
+        result=await GenerationService(model).answer('测试',registry())
+        self.assertEqual(result['status'],'partial')
+        self.assertIn('已知内容[E1]',result['answer'])
+        self.assertEqual(len(result['citations']),1)
 
     async def test_empty_failure_and_untrusted_context(self):
         model=manager('结论[E1]')

@@ -62,15 +62,16 @@
             <div class="pc-welcome-mark">AI</div>
             <h1>有什么新闻想了解？</h1>
             <p>可以直接提问，也可以从下面的话题开始。</p>
-            <div class="pc-example-head">
-              <span>试试这样问</span>
-              <button class="pc-refresh" @click="refreshExamples">换一换</button>
-            </div>
+            <div class="pc-example-head">试试这样问</div>
             <div class="pc-examples">
               <button v-for="example in examples" :key="example" class="pc-example" @click="fillExample(example)">
                 {{ example }}
               </button>
             </div>
+            <button class="pc-refresh" @click="refreshExamples" aria-label="换一换推荐问题">
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              换一换
+            </button>
           </div>
 
           <div v-else class="pc-messages">
@@ -126,7 +127,7 @@
                   <button title="复制" @click="copyMessage(message)">
                     <svg viewBox="0 0 24 24" width="16" height="16"><rect x="9" y="9" width="10" height="10" rx="2" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M15 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h3" stroke="currentColor" stroke-width="1.6" fill="none"/></svg>
                   </button>
-                  <button title="重新生成" @click="regenerate(message)">
+                  <button v-if="message.canRegenerate !== false" title="重新生成" @click="regenerate(message)">
                     <svg viewBox="0 0 24 24" width="16" height="16"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
                 </div>
@@ -167,6 +168,7 @@ import DOMPurify from 'dompurify';
 import TabBar from '../components/TabBar.vue';
 import { aiRequest, streamChat } from '../services/ai.js';
 import { pickRecommendations } from '../data/recommendations.js';
+import { formatAnswerMarkdown } from '../services/answer-format.js';
 import { useUserStore } from '../store/user';
 
 const route = useRoute(), router = useRouter(), user = useUserStore();
@@ -220,7 +222,7 @@ const errorMessages = {
 const toolLabels = { analysis: '分析问题', plan: '规划任务', retrieval: '检索新闻并整理证据', answer: '生成回答', search_news: '检索相关新闻', news_detail: '读取新闻原文', news_stats: '统计新闻数据' };
 function toolLabel(tool) { return toolLabels[tool] || '处理'; }
 function renderMarkdown(text, streaming) {
-  let value = text || '';
+  let value = formatAnswerMarkdown(text);
   value = value.replace(/\[E(\d+)\]/g, '<sup class="cite">$1</sup>');
   if (streaming) {
     const fences = (value.match(/```/g) || []).length;
@@ -424,10 +426,15 @@ async function run(question, regenerate = false, reuseUser = false) {
             if (result.tool_trace && result.tool_trace.length) {
               current.tools = result.tool_trace.map(t => ({ tool: t.tool, label: toolLabel(t.tool), status: traceStatus(t.status), summary: t.summary || '', detailFull: t.summary || '', expanded: false }));
             }
-            if (result.status === 'partial') current.notice = '部分问题缺少证据，已保留有依据的内容。';
+            if (result.status === 'partial' && (result.error || result.error_code)) {
+              current.notice = '回答生成中断，已保留已收到的部分内容。';
+            }
+          } else if (['out_of_coverage', 'clarification_required', 'no_evidence', 'insufficient'].includes(result.status)) {
+            current.content = result.answer || statusNotice(result.status, '', result.retrieval || result);
+            current.canRegenerate = false;
           } else {
             if (result.answer) current.content = result.answer;
-            current.notice = statusNotice(result.status, result.error || result.error_code);
+            current.notice = statusNotice(result.status, result.error || result.error_code, result.retrieval || result);
           }
         }
       }, abortController.signal, regenerate);
@@ -449,8 +456,21 @@ function traceStatus(status) {
   if (status === 'duplicate' || status === 'skipped') return 'skipped';
   return 'error';
 }
-function statusNotice(status, code = '') {
+function statusNotice(status, code = '', details = {}) {
+  if (status === 'out_of_coverage') {
+    const end = details.coverage?.end;
+    const latest = end ? new Date(end).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '';
+    const period = details.time_source === 'default_recent_seven_days' ? '“最近”按近 7 个自然日计算。' : '';
+    return `${period}新闻库没有覆盖所询问的时间${latest ? `，现有数据最晚到 ${latest}` : ''}。可尝试查询历史新闻。`;
+  }
+  if (status === 'clarification_required') {
+    const reason = details.reason;
+    if (reason === 'current_news_required') return '请先选择一篇新闻，再询问这篇新闻的内容。';
+    if (reason === 'unresolved_reference') return '无法确定你指的是哪条新闻或哪个对象，请补充名称。';
+    return '请补充具体时间范围后再试，例如“2025年9月发布的新闻”。';
+  }
   return ({
+    no_evidence: '没有找到符合条件的新闻，请换个范围或问法。',
     insufficient: '没有找到足够的依据，请补充更具体的问题或换个问法。',
     service_error: '生成服务暂时不可用，请稍后重试。',
     budget_exhausted: '本次分析预算已用完，请稍后重试。',
@@ -549,8 +569,9 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-welcome-mark{width:44px;height:44px;border-radius:12px;background:#1f2328;color:#fff;display:flex;align-items:center;justify-content:center;margin:0 auto 18px;font-size:15px;font-weight:600}
 .pc-welcome h1{font-size:26px;font-weight:600;margin:0 0 10px;color:#1f2328}
 .pc-welcome p{color:#6b7280;font-size:14px;margin:0 0 26px}
-.pc-example-head{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:10px;font-size:12px;color:#9aa0a6}
-.pc-refresh{border:none;background:transparent;color:#4f7ea8;font-size:12px;cursor:pointer;padding:2px 4px}
+.pc-example-head{margin-bottom:10px;font-size:12px;color:#9aa0a6}
+.pc-refresh{display:inline-flex;align-items:center;gap:5px;margin-top:14px;border:none;background:transparent;color:#7b8794;font-size:12px;cursor:pointer;padding:5px 8px;border-radius:6px}
+.pc-refresh:hover{background:#f3f5f7;color:#4f7ea8}
 .pc-examples{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
 .pc-example{border:1px solid #e5e7eb;background:#fff;color:#3c4043;font-size:13px;padding:9px 14px;border-radius:999px;cursor:pointer}
 .pc-example:hover{border-color:#c9d3dd;background:#fafafa}
@@ -558,7 +579,7 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-msg{display:flex;flex-direction:column}
 .pc-msg.is-user{align-items:flex-end}
 .pc-user-bubble{background:#f3f4f6;color:#1f2328;padding:10px 16px;border-radius:18px;max-width:76%;font-size:15px;line-height:1.6;white-space:pre-wrap}
-.pc-ai-body{font-size:15px;line-height:1.7;color:#1f2328}
+.pc-ai-body{font-size:15px;line-height:1.85;color:#1f2328;overflow-wrap:anywhere}
 .pc-actions{display:flex;gap:4px;margin-top:8px;color:#9aa0a6}
 .pc-actions button{border:none;background:transparent;color:#9aa0a6;width:28px;height:28px;border-radius:6px;cursor:pointer;display:flex;align-items:center;justify-content:center}
 .pc-actions button:hover{background:#f4f4f5;color:#3c4043}
@@ -620,7 +641,12 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .markdown-body :deep(h2){font-size:16px}
 .markdown-body :deep(h3){font-size:15px}
 .markdown-body :deep(ul),.markdown-body :deep(ol){margin:0 0 14px;padding-left:22px}
-.markdown-body :deep(li){margin:4px 0}
+.markdown-body :deep(li){margin:10px 0;padding-left:4px}
+.markdown-body :deep(li)::marker{color:#77879a;font-weight:600}
+.markdown-body :deep(li p){margin:0}
+.markdown-body :deep(strong){font-weight:650;color:#202a35}
+.markdown-body :deep(> :first-child){margin-top:0}
+.markdown-body :deep(> :last-child){margin-bottom:0}
 .markdown-body :deep(table){border-collapse:collapse;margin:12px 0 16px;width:100%;font-size:14px}
 .markdown-body :deep(th),.markdown-body :deep(td){border:1px solid #e5e7eb;padding:8px 10px;text-align:left}
 .markdown-body :deep(th){background:#fafafa;font-weight:600}

@@ -12,7 +12,6 @@ from services.answer import AnswerService
 from services.agent.service import AgentService
 from services.indexing.source import NewsSource
 from services.llm import ModelManager
-from services.rag.generation import answer_model_settings
 from services.rag.search import open_search
 from .execution import ChatExecution
 from .limits import ChatLimiter
@@ -24,7 +23,7 @@ class ChatRuntime:
         self.lock=asyncio.Lock()
         self.stack=None
         self.value=None
-        self.agent=None
+        self.agents={}
         self.answer_manager=None
         self.search=None
         self.settings=None
@@ -40,8 +39,7 @@ class ChatRuntime:
             config=IndexSettings.model_validate_json(Path(index_path).read_text(encoding='utf-8'))
             settings=load_model_settings()
             manager=ModelManager(settings)
-            answer_manager=ModelManager(answer_model_settings(settings,model_id='agnes-flash',
-                                       declared_provider_max_output=65536))
+            answer_manager=ModelManager(settings)
             stack=AsyncExitStack()
             try:
                 search=await stack.enter_async_context(open_search(config,AsyncSessionLocal,reranker_path,manager=manager))
@@ -56,26 +54,27 @@ class ChatRuntime:
             self.config=config
             self.value=(ChatExecution(RequestStore(AsyncSessionLocal),ChatLimiter(redis_client)),
                         AnswerService(AsyncSessionLocal,manager,search,answer_manager=answer_manager))
-            self.agent=None
+            self.agents={}
             return self.value
 
-    async def get_agent(self):
+    async def get_agent(self, model_id=None):
         """Agent service shares the same search lifecycle, model config and DB sessions."""
         await self.get()
         async with self.lock:
-            if self.agent is None:
+            model_id=self.settings.select(model_id).id
+            if model_id not in self.agents:
                 legacy = json.loads(self.config.legacy_manifest.read_text()) if self.config.legacy_manifest else None
                 source = NewsSource(AsyncSessionLocal, legacy_manifest=legacy)
-                self.agent = AgentService(AsyncSessionLocal, self.manager, self.search, source,
-                                          model_id='agnes-flash', answer_manager=self.answer_manager)
-            return self.agent
+                self.agents[model_id] = AgentService(AsyncSessionLocal, self.manager, self.search, source,
+                                                     model_id=model_id, answer_manager=self.answer_manager)
+            return self.agents[model_id]
 
     async def close(self):
         async with self.lock:
             stack=self.stack
             self.stack=None
             self.value=None
-            self.agent=None
+            self.agents={}
             if stack is not None: await stack.aclose()
 
 

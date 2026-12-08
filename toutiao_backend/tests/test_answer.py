@@ -38,6 +38,29 @@ class AnswerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['status'],'service_error')
         self.assertEqual(service.store.begin_turn.await_args.args[0],1)
 
+    async def test_coverage_response_is_saved_and_keeps_original_time_scope(self):
+        from services.rag.temporal import parse_time
+        from zoneinfo import ZoneInfo
+        now=datetime(2026,12,8,tzinfo=ZoneInfo('Asia/Shanghai'))
+        scope=parse_time('近期新闻',now=now)
+        spec=SimpleNamespace(capabilities=SimpleNamespace(context_window=8192),max_output_tokens=256)
+        manager=SimpleNamespace(settings=SimpleNamespace(select=lambda _:spec))
+        result={'status':'out_of_coverage','coverage':{'end':'2025-09-22T02:30:00+00:00'},
+                'time_source':'default_recent_seven_days'}
+        search=SimpleNamespace(search=AsyncMock(return_value=result))
+        service=AnswerService(None,manager,search)
+        service._authenticate=AsyncMock(return_value=User(id=1))
+        service.store=SimpleNamespace(begin_turn=AsyncMock(return_value={'revision':1,'model_id':'test','message_id':'x'}),
+            state=AsyncMock(return_value={'revision':1,'model_id':'test'}),
+            commit_answer=AsyncMock(return_value={'message_id':'a'}))
+        service.memory=SimpleNamespace(prepare=AsyncMock(return_value=SimpleNamespace(summary=None,messages=(),tokens=0)))
+        with patch('services.answer.resolve_reference',new=AsyncMock(return_value={'reference':None,'status':'not_needed'})):
+            answer=await service.answer('token','session',{'question':'近期新闻'},now=now,
+                                        effective_question='新闻',publication_scope=scope)
+        self.assertEqual(search.search.await_args.kwargs['publication_scope'],scope)
+        self.assertIn('2025年09月22日',answer['answer'])
+        self.assertEqual(service.store.commit_answer.await_args.args[3],answer['answer'])
+
     async def test_regeneration_freezes_time_and_rejects_changed_scope(self):
         spec=SimpleNamespace(capabilities=SimpleNamespace(context_window=8192),max_output_tokens=256)
         manager=SimpleNamespace(settings=SimpleNamespace(select=lambda _:spec))

@@ -6,7 +6,7 @@ from time import perf_counter
 from qdrant_client import models
 from .query_analysis import analyze_query
 from .retrieval import SearchBranches, RetrievalService
-from .temporal import interpret_time
+from .temporal import interpret_time, TimeConstraint
 
 
 class SearchCoordinator:
@@ -38,7 +38,7 @@ class SearchCoordinator:
 
     async def search(self, query, *, now, mode='hybrid_rerank', top_k=5,
                      news_id=None, category_id=None, rewrite=False, model_id=None, include_criteria=False,
-                     context_terms=None):
+                     context_terms=None, publication_scope=None):
         started = perf_counter()
         SearchBranches.validate(query, 30)
         if mode not in RetrievalService.MODES or type(top_k) is not int or not 1 <= top_k <= 5:
@@ -53,6 +53,11 @@ class SearchCoordinator:
         if context_terms is not None and (not isinstance(context_terms,str) or not context_terms.strip()
                                           or len(context_terms)>80):
             raise ValueError('invalid contextual reference')
+        if publication_scope is not None and (not isinstance(publication_scope, TimeConstraint)
+                or publication_scope.kind != 'publication' or publication_scope.start is None
+                or publication_scope.end is None or publication_scope.start.utcoffset() is None
+                or publication_scope.end.utcoffset() is None or publication_scope.start >= publication_scope.end):
+            raise ValueError('invalid publication scope')
         original = query.strip()
         unscoped = news_id is None and category_id is None
         if unscoped and original in {'你好', '您好', '嗨', 'hello', 'Hello'}:
@@ -77,10 +82,13 @@ class SearchCoordinator:
         coverage = {'start': low.isoformat() if low else None,
                     'end': high.isoformat() if high else None}
         coverage_status = 'unknown' if low is None or high is None else 'within_bounds'
+        if publication_scope is not None and low and high and (publication_scope.end <= low or publication_scope.start > high):
+            return {'status':'out_of_coverage', 'coverage':coverage, 'coverage_status':'outside_bounds',
+                    'historical_search_available':True, 'time_source':publication_scope.source, 'evidence':[]}
         if time.kind == 'publication' and low and high and (time.end <= low or time.start > high):
             return {'status': 'out_of_coverage', 'coverage': coverage,
                     'coverage_status': 'outside_bounds',
-                    'historical_search_available': True, 'evidence': []}
+                    'historical_search_available': True, 'time_source': time.source, 'evidence': []}
         if (time.kind == 'publication' and low and high
                 and (time.start < low or time.end > high)):
             coverage_status = 'partially_outside_bounds'
@@ -88,6 +96,9 @@ class SearchCoordinator:
         for field, value in [('news_id', news_id), ('category_id', category_id)]:
             if value is not None:
                 clauses.append(models.FieldCondition(key=field, match=models.MatchValue(value=value)))
+        if publication_scope is not None:
+            clauses.append(models.FieldCondition(key='publish_time',
+                range=models.DatetimeRange(gte=publication_scope.start, lt=publication_scope.end)))
         if time.kind == 'publication':
             clauses.append(models.FieldCondition(key='publish_time',
                 range=models.DatetimeRange(gte=time.start, lt=time.end)))

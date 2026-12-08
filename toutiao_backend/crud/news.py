@@ -86,3 +86,31 @@ async def get_news_epoch_rows(db: AsyncSession, news_ids):
         select(News, func.unix_timestamp(News.publish_time)).where(News.id.in_(news_ids))
     )
     return result.all()
+
+
+async def get_category_catalog(db: AsyncSession, *, category_id=None, category_name=None, page=1, page_size=50):
+    """Read one category in a deterministic order without changing view counts."""
+    if category_id is not None and (type(category_id) is not int or category_id <= 0):
+        raise ValueError('invalid category')
+    if category_name is not None and (not isinstance(category_name, str) or not category_name.strip() or len(category_name) > 50):
+        raise ValueError('invalid category name')
+    if type(page) is not int or not 1 <= page <= 1000 or type(page_size) is not int or not 1 <= page_size <= 50:
+        raise ValueError('invalid pagination')
+    if category_id is None and category_name is None:
+        raise ValueError('category is required')
+    query = select(Category)
+    if category_id is not None: query = query.where(Category.id == category_id)
+    if category_name is not None: query = query.where(Category.name == category_name.strip())
+    category = (await db.execute(query)).scalar_one_or_none()
+    if category is None:
+        return None
+    total = await db.scalar(select(func.count(News.id)).where(News.category_id == category.id))
+    rows = (await db.execute(select(News.id).where(News.category_id == category.id)
+        .order_by(News.publish_time.desc(), News.id.desc()).offset((page-1)*page_size).limit(page_size))).scalars().all()
+    return {'category_id':category.id, 'name':category.name, 'total':int(total or 0), 'ids':list(rows)}
+
+
+async def get_category_id_by_name(db: AsyncSession, name: str):
+    if not isinstance(name, str) or not name.strip() or len(name) > 50:
+        raise ValueError('invalid category name')
+    return await db.scalar(select(Category.id).where(Category.name == name.strip()))

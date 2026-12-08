@@ -37,7 +37,10 @@ async def _stream_agent(conversation_id,user,authorization,key,payload,regenerat
         raise HTTPException(422,'无效的幂等键')
     try:
         execution,_=await runtime.get()
-        agent=await runtime.get_agent()
+        state=await ConversationStore(AsyncSessionLocal).state(user.id,conversation_id)
+        agent=await runtime.get_agent(state['model_id'])
+    except LookupError:
+        raise HTTPException(404,'会话不存在') from None
     except Exception:
         raise HTTPException(503,'AI 服务不可用') from None
     events=stream_agent_answer(execution,agent,user_id=user.id,authorization=authorization,
@@ -74,25 +77,14 @@ async def stream_new_answer(conversation_id:str,body:ChatRequest,user:User=Depen
                             key:str=Header(alias='Idempotency-Key')):
     if not body.question.strip(): raise HTTPException(422,'问题不能为空')
     force_route=None
-    use_agent=body.mode!='rag'
+    use_agent=True
     if body.mode=='auto':
-        try:
-            agent=await runtime.get_agent()
-            context=None
-            try:
-                snapshot=await agent.memory.snapshot(user.id,conversation_id)
-                recent=[m for m in snapshot['messages'][-4:] if m['role'] in {'user','assistant'}]
-                context='\n'.join(('%s: %s' % (m['role'],m['content'][:300])) for m in recent)
-            except Exception:
-                context=None
-            decision=await agent.router.decide(body.question,news_id=body.news_id,
-                                               category_id=body.category_id,mode='auto',context=context)
-        except Exception:
-            raise HTTPException(503,'AI 服务不可用') from None
-        use_agent=decision.route in {'agent','stats'}
-        force_route=decision.route if use_agent else 'rag'
+        # Route inside the admitted task so model decisions share its deadline and budget.
+        use_agent=True
     elif body.mode=='agent':
         force_route='agent'
+    elif body.mode=='rag':
+        force_route='rag'
     if use_agent:
         payload={'request':body.model_dump(),'force_route':force_route}
         return await _stream_agent(conversation_id,user,authorization,key,payload,False)
@@ -138,7 +130,8 @@ async def interpret_news(news_id:int,user:User=Depends(ai_user),
         yield frame('start',{'provisional':False})
         yield frame('status',{'state':'generating'})
         try:
-            async for text in stream_interpret(manager=manager,source=agent.source,news_id=news_id):
+            async for text in stream_interpret(manager=manager,source=agent.source,news_id=news_id,
+                                               model_id=runtime.settings.default_model):
                 yield frame('delta',{'text':text,'provisional':False})
             yield frame('done',{'status':'complete','news_id':news_id})
         except asyncio.CancelledError:
@@ -173,12 +166,12 @@ class RenameConversation(BaseModel):
 
 
 def verified_model(settings,model_id):
-    """Expose only the S01/S04 validated Agnes integration."""
+    """Only expose configured models with the capabilities required by chat."""
     try:
         selected=settings.select(model_id)
     except ModelConfigError:
         raise HTTPException(400,'无效模型') from None
-    if (selected.id!=model_id or selected.id!='agnes-flash' or selected.model!='agnes-3.0-flash'
+    if (selected.id!=model_id
             or not selected.capabilities.streaming or not selected.capabilities.structured_output
             or not selected.capabilities.structured_method):
         raise HTTPException(400,'模型尚未完成验证')
@@ -189,7 +182,7 @@ def verified_model(settings,model_id):
 async def models_list(user: User=Depends(ai_user)):
     try:
         settings=load_model_settings()
-        selected=verified_model(settings,'agnes-flash')
+        selected=verified_model(settings,settings.default_model)
     except ModelConfigError:
         raise HTTPException(503,'模型配置不可用') from None
     except HTTPException:

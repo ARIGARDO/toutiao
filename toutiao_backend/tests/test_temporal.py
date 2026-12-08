@@ -23,6 +23,11 @@ class TemporalTests(IsolatedAsyncioTestCase):
                 self.assertEqual(result.start, start.astimezone(timezone.utc))
                 self.assertEqual(result.end, end.astimezone(timezone.utc))
         self.assertEqual(parse_time('2023年发生的事件', now=NOW).kind, 'event')
+        recent = await interpret_time('最近科技领域有哪些重要新闻？', now=NOW)
+        self.assertEqual(recent.kind, 'publication')
+        self.assertEqual(recent.source, 'default_recent_seven_days')
+        self.assertEqual(recent.start, datetime(2026,11,26,tzinfo=SH).astimezone(timezone.utc))
+        self.assertEqual(recent.end, datetime(2026,12,3,tzinfo=SH).astimezone(timezone.utc))
         rolling = parse_time('最近24小时发布', now=NOW)
         self.assertEqual(rolling.start, datetime(2026,12,1,7,tzinfo=timezone.utc))
         self.assertEqual(rolling.end, datetime(2026,12,2,7,tzinfo=timezone.utc))
@@ -36,7 +41,7 @@ class TemporalTests(IsolatedAsyncioTestCase):
             self.assertEqual(parse_time(query, now=NOW).kind, 'clarify')
         with self.assertRaises(ValueError):
             parse_time('昨天', now=NOW.replace(tzinfo=None))
-        self.assertEqual((await interpret_time('2023年地震', now=NOW)).kind, 'clarify')
+        self.assertEqual((await interpret_time('2023年地震', now=NOW)).kind, 'unconstrained')
 
     async def test_llm_semantic_classification_cannot_change_dates(self):
         manager=SimpleNamespace(structured=AsyncMock(return_value=SimpleNamespace(
@@ -45,4 +50,9 @@ class TemporalTests(IsolatedAsyncioTestCase):
         self.assertEqual(result.kind, 'event')
         self.assertEqual(result.start, datetime(2022,12,31,16,tzinfo=timezone.utc))
         manager.structured.side_effect=RuntimeError()
-        self.assertEqual((await interpret_time('2023年的事情',now=NOW,manager=manager)).kind,'clarify')
+        self.assertEqual((await interpret_time('2023年的事情',now=NOW,manager=manager)).kind,'unconstrained')
+        manager.structured.side_effect=None
+        manager.structured.return_value=SimpleNamespace(structured=TimeMeaning(meaning='unclear'))
+        result=await interpret_time('梳理2024年全国两会的主要议程时间线',now=NOW,manager=manager)
+        self.assertEqual(result.kind,'unconstrained')
+        self.assertEqual(result.start,datetime(2023,12,31,16,tzinfo=timezone.utc))

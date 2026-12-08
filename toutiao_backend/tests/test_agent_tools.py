@@ -78,6 +78,24 @@ class ToolContractTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.status, 'rejected')
         self.assertEqual(result.error_code, 'scope_violation')
 
+    async def test_detail_cannot_escape_original_time_scope(self):
+        from datetime import datetime, timezone
+        from services.rag.temporal import TimeConstraint
+        doc=SimpleNamespace(news_id=9,title='旧新闻',clean=SimpleNamespace(text='原文',spans=((0,1),(1,2))),
+            revision='b'*64,publish_time=datetime(2025,9,1,tzinfo=timezone.utc),category_id=1)
+        scope=TimeConstraint('publication',datetime(2026,12,1,tzinfo=timezone.utc),datetime(2026,12,9,tzinfo=timezone.utc))
+        result=await _registry(source=FakeSource(doc)).execute('news_detail',{'news_id':9},
+            ToolContext(user_id=1,publication_scope=scope))
+        self.assertEqual(result.status,'rejected')
+        self.assertEqual(result.error_code,'scope_violation')
+
+    async def test_stats_honours_backend_category_scope(self):
+        from services.agent.tools import NewsStatsTool, NewsStatsArgs
+        tool=NewsStatsTool(FakeSessions())
+        clauses=tool._filters(NewsStatsArgs(metric='news_count'),ToolContext(user_id=1,category_id=7))
+        self.assertEqual(len(clauses),1)
+        self.assertEqual(clauses[0].right.value,7)
+
     async def test_detail_not_found(self):
         result = await _registry().execute('news_detail', {'news_id': 999}, ToolContext(user_id=1))
         self.assertEqual(result.status, 'not_found')

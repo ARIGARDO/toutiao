@@ -18,8 +18,13 @@ class AgentState(TypedDict, total=False):
     question: str
     news_id: int | None
     category_id: int | None
+    publication_scope: object | None
+    coverage_warning: dict | None
     mode: Literal['auto', 'manual']
     messages: list[dict]        # 仅系统/用户/工具观察摘要，不含完整工具原文
+    task_plan: dict
+    observations: list[dict]
+    statistics: list[str]      # deterministic results retained for the final response
     evidence: list[dict]        # 去重后的证据条目（含索引点与 payload 摘要）
     tool_trace: list[ToolCallRecord]
     pending_calls: list[dict]
