@@ -20,8 +20,11 @@ from evaluation.budget_guard import CallBudget, guarded_manager
 
 async def main():
     p = argparse.ArgumentParser()
+    p.add_argument('--model', required=True)
+    p.add_argument('--input-price', required=True)
+    p.add_argument('--output-price', required=True)
     p.add_argument('--database', required=True); p.add_argument('--index-config', required=True)
-    p.add_argument('--reranker-path', required=True); p.add_argument('--journal', required=True)
+    p.add_argument('--reranker-path', help='Deprecated: use reranker_path in index JSON'); p.add_argument('--journal', required=True)
     p.add_argument('--output', required=True); p.add_argument('--max-calls', type=int, default=10)
     p.add_argument('--max-cost', default='0.02')
     p.add_argument('--task', choices=['double_search','r01_upgrade','r01_upgrade2','r01_upgrade3','r01_upgrade4'])
@@ -34,10 +37,11 @@ async def main():
     engine = create_async_engine(async_engine.url.set(database=args.database))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     settings = load_model_settings()
-    ms = answer_model_settings(settings, model_id='agnes-flash', output_tokens=2048, declared_provider_max_output=65536)
+    model_id = settings.select(args.model).id
+    ms = answer_model_settings(settings, model_id=model_id, output_tokens=2048, declared_provider_max_output=65536)
     budget = CallBudget(args.journal, max_calls=args.max_calls, max_cost=args.max_cost,
-                        input_price='0.05', output_price='0.15', input_reserve=8192,
-                        output_reserve=2048, model_id='agnes-flash')
+                        input_price=args.input_price, output_price=args.output_price, input_reserve=8192,
+                        output_reserve=2048, model_id=model_id)
     manager = guarded_manager(ms, budget)
     cfg = IndexSettings.model_validate_json(Path(args.index_config).read_text())
     report = {'tasks': []}
@@ -60,7 +64,7 @@ async def main():
         if args.task:
             tasks = [t for t in tasks if t[0] == args.task]
         for name, question, mode in tasks:
-            conv = await ConversationStore(sessions).create(uid, name, 'agnes-flash')
+            conv = await ConversationStore(sessions).create(uid, name, model_id)
             result = await service.answer(token, conv, {'question': question, 'mode': mode})
             report['tasks'].append({'name': name, 'status': result.get('status'),
                                     'route': result.get('route'), 'route_reason': result.get('route_reason'),

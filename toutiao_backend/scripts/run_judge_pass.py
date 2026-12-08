@@ -26,7 +26,7 @@ def parse_args():
     parser.add_argument('--journal', required=True)
     parser.add_argument('--database', required=True)
     parser.add_argument('--redis-namespace', default='s05eval:judge')
-    parser.add_argument('--judge-model', default='agnes-flash')
+    parser.add_argument('--judge-model', required=True)
     parser.add_argument('--judge-kind', default='ragas_faithfulness', choices=['ragas_faithfulness', 'basic', 'multi_metric'])
     parser.add_argument('--judge-max-calls', type=int, default=12)
     parser.add_argument('--judge-max-cost', default='0.04')

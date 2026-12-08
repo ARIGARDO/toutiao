@@ -7,8 +7,11 @@ sys.path.insert(0, str(BACKEND))
 
 def args_parse():
     p = argparse.ArgumentParser()
+    p.add_argument('--model', required=True)
+    p.add_argument('--input-price', required=True)
+    p.add_argument('--output-price', required=True)
     p.add_argument('--database', required=True); p.add_argument('--index-config', required=True)
-    p.add_argument('--reranker-path', required=True); p.add_argument('--journal', required=True)
+    p.add_argument('--reranker-path', help='Deprecated: use reranker_path in index JSON'); p.add_argument('--journal', required=True)
     p.add_argument('--output', required=True); p.add_argument('--redis-namespace', default='c75cancel')
     p.add_argument('--max-calls', type=int, default=2); p.add_argument('--max-cost', default='0.01')
     p.add_argument('--c65-confirmed', action='store_true'); p.add_argument('--human-review-confirmed', action='store_true')
@@ -62,11 +65,12 @@ async def main():
     execution = ChatExecution(RequestStore(sessions), limiter)
     store = ConversationStore(sessions)
     settings = load_model_settings()
-    model_settings = answer_model_settings(settings, model_id='agnes-flash', output_tokens=2048,
+    model_id = settings.select(args.model).id
+    model_settings = answer_model_settings(settings, model_id=model_id, output_tokens=2048,
                                            declared_provider_max_output=65536)
     budget = CallBudget(args.journal, max_calls=args.max_calls, max_cost=args.max_cost,
-                        input_price='0.05', output_price='0.15', input_reserve=8192,
-                        output_reserve=2048, model_id='agnes-flash')
+                        input_price=args.input_price, output_price=args.output_price, input_reserve=8192,
+                        output_reserve=2048, model_id=model_id)
     manager = guarded_manager(model_settings, budget)
     streaming = StreamingMeteredManager(manager, budget)
     async with open_search(IndexSettings.model_validate_json(Path(args.index_config).read_text()),
@@ -78,7 +82,7 @@ async def main():
                 user = User(username='s05-eval', password='x', phone='0'); session.add(user); await session.flush()
             user_id = user.id
             token = await user_crud.create_token(session, user_id)
-        conversation = await store.create(user_id, 'C75取消补充验证', 'agnes-flash')
+        conversation = await store.create(user_id, 'C75取消补充验证', model_id)
         payload = {'question': '请详细总结全国两会的召开日期、主要议程和经济社会目标，尽量完整。'}
         key = 'c75cancel2-' + uuid.uuid4().hex
         first = asyncio.Event(); state = {'deltas': 0, 'chars': 0}

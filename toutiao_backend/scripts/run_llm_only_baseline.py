@@ -23,7 +23,7 @@ def parse_args():
     parser.add_argument('--sha256', required=True)
     parser.add_argument('--output', required=True)
     parser.add_argument('--journal', required=True)
-    parser.add_argument('--model', default='agnes-flash')
+    parser.add_argument('--model', required=True)
     parser.add_argument('--max-calls', type=int, default=7)
     parser.add_argument('--max-cost', default='0.01')
     parser.add_argument('--input-price', default='0.05')

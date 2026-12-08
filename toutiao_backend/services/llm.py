@@ -5,6 +5,7 @@ from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from dataclasses import dataclass
 from typing import Literal
 from uuid import uuid4
+from urllib.parse import urlsplit
 
 import anthropic
 import httpx
@@ -77,8 +78,9 @@ async def official_model(config: ModelConfig, policy: CallPolicy):
         connection_budget(request)
     async with AsyncExitStack() as stack:
         timeout = http.Timeout(policy.first_content_timeout, connect=policy.connect_timeout)
-        sync_client = stack.enter_context(http.Client(timeout=timeout, event_hooks={'request': [connection_budget]}))
-        async_client = await stack.enter_async_context(http.AsyncClient(timeout=timeout, event_hooks={'request': [async_connection_budget]}))
+        local = urlsplit(config.base_url).hostname in {'localhost', '127.0.0.1', '::1', 'host.docker.internal'}
+        sync_client = stack.enter_context(http.Client(timeout=timeout, trust_env=not local, event_hooks={'request': [connection_budget]}))
+        async_client = await stack.enter_async_context(http.AsyncClient(timeout=timeout, trust_env=not local, event_hooks={'request': [async_connection_budget]}))
         common = dict(model=config.model, api_key=key, base_url=config.base_url,
                       max_tokens=config.max_output_tokens, max_retries=0,
                       http_client=sync_client, http_async_client=async_client,

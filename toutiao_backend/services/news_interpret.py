@@ -20,7 +20,7 @@ def build_prompt(document):
     ]
 
 
-async def stream_interpret(*, manager, source, news_id, model_id='agnes-flash'):
+async def stream_interpret(*, manager, source, news_id, model_id=None):
     if type(news_id) is not int or news_id <= 0:
         raise ValueError('invalid news id')
     document = await source.read(news_id)

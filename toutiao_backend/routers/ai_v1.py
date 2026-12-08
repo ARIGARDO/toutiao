@@ -182,13 +182,20 @@ def verified_model(settings,model_id):
 async def models_list(user: User=Depends(ai_user)):
     try:
         settings=load_model_settings()
-        selected=verified_model(settings,settings.default_model)
     except ModelConfigError:
         raise HTTPException(503,'模型配置不可用') from None
-    except HTTPException:
-        return {'models':[]}
-    return {'models':[{'id':selected.id,'label':selected.label,'context_capacity':'declared',
-                       'token_counter':selected.capabilities.token_counter}]}
+    models=[]
+    # Default first preserves older clients that select the first entry.
+    for selected in sorted(settings.models, key=lambda item: item.id != settings.default_model):
+        try:
+            verified_model(settings, selected.id)
+        except HTTPException:
+            continue
+        models.append({'id':selected.id, 'label':selected.label,
+                       'context_capacity':'declared', 'token_counter':selected.capabilities.token_counter,
+                       'agent_supported':selected.capabilities.tools})
+    return {'models':models, 'default_model':settings.default_model}
+
 
 
 @router.post('/conversations',status_code=201)

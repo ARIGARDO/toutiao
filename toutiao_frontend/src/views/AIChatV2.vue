@@ -51,6 +51,12 @@
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/></svg>
         </button>
         <div class="pc-topbar-title">{{ activeSession ? activeSession.title : '新对话' }}</div>
+        <label v-if="!conversationId && models.length" class="pc-model-label">
+          <span class="sr-only">新会话模型</span>
+          <select v-model="selectedModelId" aria-label="新会话模型" :disabled="generating">
+            <option v-for="model in models" :key="model.id" :value="model.id">{{ model.label }}{{ model.agent_supported ? '' : '（不支持 Agent 工具）' }}</option>
+          </select>
+        </label>
         <button class="pc-icon-btn pc-new-btn" title="新建会话" @click="newChat">
           <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
         </button>
@@ -185,6 +191,8 @@ window.addEventListener('resize', onResize);
 
 const conversations = ref([]);
 const conversationId = ref('');
+const models = ref([]);
+const selectedModelId = ref('');
 const messages = ref([]);
 const menuSession = ref('');
 const examples = ref(pickRecommendations(3));
@@ -339,12 +347,20 @@ function stop() {
     last.notice = last.content ? '已停止生成，已保留已生成内容' : '已停止生成';
   }
 }
+async function loadModels() {
+  const data = await aiRequest('/models', token());
+  models.value = data.models || [];
+  if (!models.value.some(model => model.id === selectedModelId.value)) {
+    selectedModelId.value = data.default_model && models.value.some(model => model.id === data.default_model)
+      ? data.default_model : (models.value[0]?.id || '');
+  }
+}
 async function ensureConversation() {
   if (conversationId.value) return conversationId.value;
-  const selected = await aiRequest('/models', token());
-  if (!selected.models || !selected.models.length) throw new Error('当前没有可用模型');
+  await loadModels();
+  if (!selectedModelId.value) throw new Error('当前没有可用模型');
   const created = await aiRequest('/conversations', token(), { method: 'POST',
-    body: JSON.stringify({ title: '新会话', model_id: selected.models[0].id }) });
+    body: JSON.stringify({ title: '新会话', model_id: selectedModelId.value }) });
   conversationId.value = created.id;
   await refreshConversations();
   return created.id;
@@ -527,7 +543,10 @@ watch(() => user.token, () => {
   conversations.value = []; conversationId.value = ''; messages.value = []; stop();
   if (token()) { refreshConversations(); }
 });
-onMounted(async () => { await refreshConversations(); });
+onMounted(async () => {
+  await refreshConversations();
+  if (token()) { try { await loadModels(); } catch (_) { /* Retry on first send. */ } }
+});
 onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); });
 </script>
 
@@ -563,6 +582,8 @@ onBeforeUnmount(() => { window.removeEventListener('resize', onResize); stop(); 
 .pc-main{flex:1;display:flex;flex-direction:column;min-width:0;background:#fff;padding-bottom:56px;box-sizing:border-box}
 .pc-topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 18px;border-bottom:1px solid #f1f1f2;min-height:44px;box-sizing:border-box}
 .pc-topbar-title{font-size:13px;color:#6b7280}
+.pc-model-label select{max-width:180px;font-size:12px;padding:4px;color:inherit}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .pc-scroll{flex:1;overflow-y:auto;padding:28px 16px 16px}
 .pc-center{max-width:780px;margin:0 auto}
 .pc-welcome{text-align:center;padding:14vh 12px 0}

@@ -22,10 +22,13 @@ from evaluation.budget_guard import CallBudget, guarded_manager
 
 def args_parse():
     p = argparse.ArgumentParser()
+    p.add_argument('--model', required=True)
+    p.add_argument('--input-price', required=True)
+    p.add_argument('--output-price', required=True)
     p.add_argument('--cases', required=True); p.add_argument('--sha256', required=True)
     p.add_argument('--method', required=True, choices=['advanced_rag', 'react_no_router', 'router_react'])
     p.add_argument('--database', required=True); p.add_argument('--index-config', required=True)
-    p.add_argument('--reranker-path', required=True); p.add_argument('--journal', required=True)
+    p.add_argument('--reranker-path', help='Deprecated: use reranker_path in index JSON'); p.add_argument('--journal', required=True)
     p.add_argument('--output', required=True); p.add_argument('--max-calls', type=int, default=180)
     p.add_argument('--max-cost', default='0.20'); p.add_argument('--limit', type=int)
     p.add_argument('--skip-from')
@@ -79,11 +82,12 @@ async def main():
     engine = create_async_engine(async_engine.url.set(database=args.database))
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     settings = load_model_settings()
-    model_settings = answer_model_settings(settings, model_id='agnes-flash', output_tokens=2048,
+    model_id = settings.select(args.model).id
+    model_settings = answer_model_settings(settings, model_id=model_id, output_tokens=2048,
                                            declared_provider_max_output=65536)
     budget = CallBudget(args.journal, max_calls=args.max_calls, max_cost=args.max_cost,
-                        input_price='0.05', output_price='0.15', input_reserve=8192,
-                        output_reserve=2048, model_id='agnes-flash')
+                        input_price=args.input_price, output_price=args.output_price, input_reserve=8192,
+                        output_reserve=2048, model_id=model_id)
     manager = guarded_manager(model_settings, budget)
     config = IndexSettings.model_validate_json(Path(args.index_config).read_text())
     force = {'advanced_rag': 'rag', 'react_no_router': 'agent', 'router_react': None}[args.method]
@@ -91,7 +95,7 @@ async def main():
     async with open_search(config, sessions, args.reranker_path, manager=manager) as search:
         source = NewsSource(sessions, legacy_manifest=json.loads(config.legacy_manifest.read_text())
                             if config.legacy_manifest else None)
-        service = AgentService(sessions, manager, search, source, model_id='agnes-flash',
+        service = AgentService(sessions, manager, search, source, model_id=model_id,
                                agent_step_delay=args.step_delay)
         async with sessions.begin() as session:
             user = (await session.execute(select(User).where(User.username == 's07-eval'))).scalar_one_or_none()
@@ -111,7 +115,7 @@ async def main():
             if budget.calls >= args.max_calls:
                 results.append({'id': case['id'], 'status': 'skipped', 'reason': 'call_budget_exhausted'})
                 continue
-            conversation = await ConversationStore(sessions).create(user_id, f"s07-{case['id']}", 'agnes-flash')
+            conversation = await ConversationStore(sessions).create(user_id, f"s07-{case['id']}", model_id)
             started = perf_counter()
             try:
                 result = await service.answer(token, conversation, {'question': case['question'],

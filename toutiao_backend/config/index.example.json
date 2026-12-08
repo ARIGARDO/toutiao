@@ -1,0 +1,9 @@
+{
+  "qdrant_url": "http://127.0.0.1:16333",
+  "alias": "news_chunks",
+  "version": "v1",
+  "embedding_path": "/absolute/path/to/bge-large-zh-v1.5",
+  "reranker_path": "/absolute/path/to/bge-reranker-base",
+  "model_manifest": "/absolute/path/to/models-verified.json",
+  "device": "auto"
+}

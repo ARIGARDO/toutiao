@@ -76,3 +76,24 @@ class ConfigTests(unittest.TestCase):
             self.assertNotIn('sensitive-placeholder', str(caught.exception))
             path.unlink()
             with self.assertRaises(ModelConfigError): load_model_settings(path)
+
+class MigrationConfigTests(unittest.TestCase):
+    def test_local_and_docker_endpoints_are_narrowly_allowed(self):
+        data = settings_data()
+        for endpoint in ['http://127.0.0.1:11434/v1', 'http://host.docker.internal:11434/v1']:
+            data['models'][0]['base_url'] = endpoint
+            self.assertEqual(settings(data).select().base_url, endpoint)
+        for endpoint in ['http://192.168.1.1:11434/v1', 'http://host.docker.internal.evil:11434/v1']:
+            data['models'][0]['base_url'] = endpoint
+            with self.assertRaises(ValueError): settings(data)
+
+    def test_multiple_models_and_credential_name(self):
+        data = settings_data()
+        second = copy.deepcopy(data['models'][0])
+        second.update(id='another', protocol='anthropic', api_key_env='ANTHROPIC_API_KEY')
+        data['models'].append(second)
+        conf = settings(data)
+        self.assertEqual(conf.select().id, 'test')
+        self.assertEqual(conf.select('another').protocol, 'anthropic')
+        with self.assertRaisesRegex(ModelConfigError, 'ANTHROPIC_API_KEY'):
+            get_api_key(conf.select('another'), {})

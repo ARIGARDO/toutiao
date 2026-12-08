@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from routers.ai_v1 import router as ai_v1_router
 from routers.health import router as health_router
-from routers import ai_chat, news, users, favorite, history
+from routers import news, users, favorite, history
 from fastapi.middleware.cors import CORSMiddleware
 
 from utils.exception_handlers import register_exception_handlers
@@ -43,9 +43,6 @@ app.include_router(news.router)
 app.include_router(users.router)
 app.include_router(favorite.router)
 app.include_router(history.router)
-# S05: legacy unauthenticated proxy remains in the worktree but is not exposed.
-# app.include_router(ai_chat.router)
-
 # S05 authenticated model and conversation endpoints.
 app.include_router(ai_v1_router)
 app.include_router(health_router)

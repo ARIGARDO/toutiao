@@ -68,7 +68,7 @@ def parse_stats_args(question, *, category_id=None):
 
 
 class AgentService:
-    def __init__(self, sessions, manager, search, source, *, model_id='agnes-flash', agent_step_delay=0.0,
+    def __init__(self, sessions, manager, search, source, *, model_id=None, agent_step_delay=0.0,
                  answer_manager=None):
         self.sessions = sessions
         self.source = source

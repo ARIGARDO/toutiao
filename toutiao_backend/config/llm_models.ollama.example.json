@@ -1,0 +1,23 @@
+{
+  "default_model": "ollama-local",
+  "models": [
+    {
+      "id": "ollama-local",
+      "label": "Ollama local model",
+      "protocol": "openai",
+      "model": "replace-with-ollama-model-name",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "api_key_env": "OLLAMA_API_KEY",
+      "max_output_tokens": 2048,
+      "capabilities": {
+        "streaming": false,
+        "structured_output": false,
+        "tools": false,
+        "context_window": null,
+        "structured_method": null,
+        "token_counter": "unknown",
+        "source": "Unverified template; update only after testing this model and runtime"
+      }
+    }
+  ]
+}

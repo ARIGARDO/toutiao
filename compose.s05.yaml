@@ -13,6 +13,8 @@ services:
     build:
       context: ./toutiao_backend
       dockerfile: Dockerfile.s05
+    env_file:
+      - ${MODEL_ENV_FILE:-./toutiao_backend/.env}
     environment:
       DB_HOST: mysql
       DB_PORT: '3306'
@@ -22,9 +24,7 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: '6379'
       AI_INDEX_CONFIG: /ai-config/index.json
-      AI_RERANKER_PATH: /models/bge-reranker-base
       LLM_CONFIG_PATH: /ai-config/llm_models.json
-      Agnes_API_KEY: ${Agnes_API_KEY:?Set Agnes_API_KEY in environment}
     volumes:
       - ${S05_INDEX_CONFIG_DIR:?Set S05_INDEX_CONFIG_DIR}:/ai-config:ro
       - ${S05_MODELS_DIR:?Set S05_MODELS_DIR}:/models:ro

@@ -18,7 +18,7 @@ def main():
     assert env['DB_HOST']=='mysql' and env['REDIS_HOST']=='redis'
     assert env['AI_INDEX_CONFIG']=='/ai-config/index.json'
     assert env['LLM_CONFIG_PATH']=='/ai-config/llm_models.json'
-    assert '${Agnes_API_KEY:' in env['Agnes_API_KEY']
+    assert 'Agnes_API_KEY' not in env and 'AI_RERANKER_PATH' not in env
     assert all(p.get('host_ip')=='127.0.0.1' for p in backend['ports'])
     mounts={v['target']:v for v in backend['volumes']}
     assert mounts['/models']['read_only'] and mounts['/ai-config']['read_only']

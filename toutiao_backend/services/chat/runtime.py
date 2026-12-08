@@ -33,11 +33,14 @@ class ChatRuntime:
     async def get(self):
         async with self.lock:
             if self.value is not None: return self.value
+            settings=load_model_settings()  # Load backend .env without overriding the process environment.
             index_path=os.environ.get('AI_INDEX_CONFIG')
             reranker_path=os.environ.get('AI_RERANKER_PATH')
-            if not index_path or not reranker_path: raise RuntimeError('AI runtime configuration missing')
-            config=IndexSettings.model_validate_json(Path(index_path).read_text(encoding='utf-8'))
-            settings=load_model_settings()
+            if not index_path: raise RuntimeError('AI_INDEX_CONFIG is required')
+            config_path=Path(index_path)
+            if not config_path.is_absolute():
+                config_path=Path(__file__).resolve().parents[2] / config_path
+            config=IndexSettings.model_validate_json(config_path.read_text(encoding='utf-8'))
             manager=ModelManager(settings)
             answer_manager=ModelManager(settings)
             stack=AsyncExitStack()

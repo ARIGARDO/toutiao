@@ -157,9 +157,10 @@ async def _verify_reranker(path, manifest_path):
     await asyncio.to_thread(verify)
 
 
-def open_search(config, sessions, reranker_path, *, manager=None):
+def open_search(config, sessions, reranker_path=None, *, manager=None):
     """Own both local model adapters and Qdrant client; caller owns database sessions."""
     from contextlib import asynccontextmanager
+    from config.index_conf import resolve_reranker_path
     import json
     from .local_models import LocalModel
     from .vector_store import VectorStore
@@ -169,14 +170,15 @@ def open_search(config, sessions, reranker_path, *, manager=None):
 
     @asynccontextmanager
     async def lifetime():
+        resolved_reranker = resolve_reranker_path(config, reranker_path)
         identity = await asyncio.to_thread(config.identity)
-        await _verify_reranker(reranker_path, config.model_manifest)
+        await _verify_reranker(resolved_reranker, config.model_manifest)
         store = VectorStore(config.qdrant_url, config.version, identity=identity, alias=config.alias)
         embedding = reranker = None
         try:
             await asyncio.to_thread(store.check_active)
             embedding = LocalModel(config.embedding_path, device=config.device)
-            reranker = LocalModel(reranker_path, kind='reranker', device=config.device)
+            reranker = LocalModel(resolved_reranker, kind='reranker', device=config.device)
             legacy = json.loads(config.legacy_manifest.read_text()) if config.legacy_manifest else None
             source = NewsSource(sessions, legacy_manifest=legacy)
             queue = TaskQueue(sessions, store.collection, config.alias)

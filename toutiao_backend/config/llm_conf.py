@@ -62,8 +62,8 @@ class ModelConfig(StrictConfig):
                 or parsed.username or parsed.password or parsed.query or parsed.fragment
                 or any(c.isspace() for c in value)):
             raise ValueError('invalid endpoint')
-        # Unencrypted credentials may only go to loopback development services.
-        if parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1'}:
+        # Unencrypted endpoints are limited to loopback and the Docker Desktop host gateway.
+        if parsed.scheme == 'http' and parsed.hostname not in {'localhost', '127.0.0.1', '::1', 'host.docker.internal'}:
             raise ValueError('non-loopback endpoint requires TLS')
         _ = parsed.port
         return value.rstrip('/')
@@ -129,5 +129,5 @@ def load_model_settings(path: str | Path | None = None) -> ModelSettings:
 def get_api_key(model: ModelConfig, environment: Mapping[str, str] | None = None) -> str:
     value = (os.environ if environment is None else environment).get(model.api_key_env)
     if not isinstance(value, str) or not value.strip() or value != value.strip() or any(c.isspace() for c in value):
-        raise ModelConfigError('Model credential is missing or invalid')
+        raise ModelConfigError(f'Model credential {model.api_key_env} is missing or invalid')
     return value

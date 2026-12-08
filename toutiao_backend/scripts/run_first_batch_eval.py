@@ -26,10 +26,10 @@ def parse_args():
     parser.add_argument('--journal-dir', required=True)
     parser.add_argument('--database', required=True, help='isolated evaluation database name')
     parser.add_argument('--index-config', required=True)
-    parser.add_argument('--reranker-path', required=True)
+    parser.add_argument('--reranker-path', help='Deprecated: use reranker_path in index JSON')
     parser.add_argument('--redis-namespace', default='s05eval:admission')
-    parser.add_argument('--answer-model', default='agnes-flash')
-    parser.add_argument('--judge-model', default='agnes-pro')
+    parser.add_argument('--answer-model', required=True)
+    parser.add_argument('--judge-model', required=True)
     parser.add_argument('--judge-kind', default='ragas_faithfulness',
                         choices=['ragas_faithfulness', 'basic', 'multi_metric', 'none'])
     parser.add_argument('--answer-max-calls', type=int, default=7)

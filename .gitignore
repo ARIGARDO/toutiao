@@ -30,3 +30,6 @@ dist/
 # Local S01 evidence and private model configuration
 /docs/
 /toutiao_backend/config/llm_models.local.json
+
+# Local index configuration may contain machine-specific paths
+/toutiao_backend/config/index.local.json

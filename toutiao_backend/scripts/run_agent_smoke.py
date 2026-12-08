@@ -21,8 +21,8 @@ from evaluation.budget_guard import CallBudget, guarded_manager
 def args_parse():
     p = argparse.ArgumentParser()
     p.add_argument('--database', required=True); p.add_argument('--index-config', required=True)
-    p.add_argument('--reranker-path', required=True); p.add_argument('--journal', required=True)
-    p.add_argument('--output', required=True); p.add_argument('--model', default='agnes-flash')
+    p.add_argument('--reranker-path', help='Deprecated: use reranker_path in index JSON'); p.add_argument('--journal', required=True)
+    p.add_argument('--output', required=True); p.add_argument('--model', required=True)
     p.add_argument('--max-calls', type=int, default=8); p.add_argument('--max-cost', default='0.02')
     p.add_argument('--question'); p.add_argument('--name', default='custom')
     p.add_argument('--c65-confirmed', action='store_true'); p.add_argument('--human-review-confirmed', action='store_true')
