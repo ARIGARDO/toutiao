@@ -1,0 +1,324 @@
+/Users/arigardo/Desktop/toutiao/toutiao_backend/.venv/lib/python3.12/site-packages/langgraph/cache/base/__init__.py:8: LangChainPendingDeprecationWarning: The default value of `allowed_objects` will change in a future version. Pass an explicit value (e.g., allowed_objects='messages' or allowed_objects='core') to suppress this warning.
+  from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+test_cancel_stops_further_tool_calls (test_agent_graph.AgentCancellationTests.test_cancel_stops_further_tool_calls) ... ok
+test_repeated_tool_errors_terminate (test_agent_graph.AgentCancellationTests.test_repeated_tool_errors_terminate) ... ok
+test_budget_records_tokens (test_agent_graph.AgentGraphTests.test_budget_records_tokens) ... ok
+test_decision_limit_terminates (test_agent_graph.AgentGraphTests.test_decision_limit_terminates) ... ok
+test_duplicate_tool_call_is_not_reexecuted (test_agent_graph.AgentGraphTests.test_duplicate_tool_call_is_not_reexecuted) ... ok
+test_no_evidence_returns_insufficient (test_agent_graph.AgentGraphTests.test_no_evidence_returns_insufficient) ... ok
+test_out_of_coverage_reports_latest_date_not_generic_insufficient (test_agent_graph.AgentGraphTests.test_out_of_coverage_reports_latest_date_not_generic_insufficient) ... ok
+test_partial_statistics_include_available_time_choices (test_agent_graph.AgentGraphTests.test_partial_statistics_include_available_time_choices) ... ok
+test_statistics_are_delivered_when_other_work_cannot_finish (test_agent_graph.AgentGraphTests.test_statistics_are_delivered_when_other_work_cannot_finish) ... ok
+test_statistics_survive_alongside_news_evidence (test_agent_graph.AgentGraphTests.test_statistics_survive_alongside_news_evidence) ... ok
+test_tool_then_answer (test_agent_graph.AgentGraphTests.test_tool_then_answer) ... ok
+test_unknown_tool_rejected (test_agent_graph.AgentGraphTests.test_unknown_tool_rejected) ... ok
+test_unsupported_model_rejected (test_agent_graph.AgentGraphTests.test_unsupported_model_rejected) ... ok
+test_messages_and_evidence_are_bounded (test_agent_graph.AgentStateBoundsTests.test_messages_and_evidence_are_bounded) ... ok
+test_invalid (test_agent_graph.TaskBudgetTests.test_invalid) ... ok
+test_limits (test_agent_graph.TaskBudgetTests.test_limits) ... ok
+test_agent_graph_real_retrieval (test_agent_integration.AgentIntegrationTests.test_agent_graph_real_retrieval) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_detail_no_view_increment (test_agent_integration.AgentIntegrationTests.test_detail_no_view_increment) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_r01_upgrade_after_insufficient_rag (test_agent_integration.AgentIntegrationTests.test_r01_upgrade_after_insufficient_rag)
+真实检索 + 假模型：标准 RAG 回答不足后升级一次 Agent 并复用证据。 ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_search_tool_returns_real_evidence (test_agent_integration.AgentIntegrationTests.test_search_tool_returns_real_evidence) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_service_agent_route_commits_answer (test_agent_integration.AgentIntegrationTests.test_service_agent_route_commits_answer) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_service_rag_route (test_agent_integration.AgentIntegrationTests.test_service_rag_route) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_service_stats_route (test_agent_integration.AgentIntegrationTests.test_service_stats_route) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_stats_match_database (test_agent_integration.AgentIntegrationTests.test_stats_match_database) ... skipped 'isolated MySQL + Qdrant + Redis required'
+test_agent_messages_include_prior_turns (test_agent_multiturn.AgentContextTests.test_agent_messages_include_prior_turns) ... ok
+test_detail_reads_return_citable_evidence (test_agent_multiturn.DetailEvidenceTests.test_detail_reads_return_citable_evidence) ... ok
+test_plain_fact_stays_rag (test_agent_multiturn.RouterMultiTurnTests.test_plain_fact_stays_rag) ... ok
+test_similar_news_routes_agent (test_agent_multiturn.RouterMultiTurnTests.test_similar_news_routes_agent) ... ok
+test_summary_question_routes_to_content_agent (test_agent_multiturn.RouterMultiTurnTests.test_summary_question_routes_to_content_agent) ... ok
+test_summary_with_explicit_count_routes_stats (test_agent_multiturn.RouterMultiTurnTests.test_summary_with_explicit_count_routes_stats) ... ok
+test_category_stats_are_natural_language (test_agent_multiturn.StatsFormatTests.test_category_stats_are_natural_language) ... ok
+test_count_stats_do_not_expose_raw_dict (test_agent_multiturn.StatsFormatTests.test_count_stats_do_not_expose_raw_dict) ... ok
+test_content_tools_do_not_instruct_stats_for_summary (test_agent_multiturn.ToolDescriptionTests.test_content_tools_do_not_instruct_stats_for_summary) ... ok
+test_agent_rule_by_capability (test_agent_routing.RouterRuleTests.test_agent_rule_by_capability) ... ok
+test_llm_failure_falls_back_to_rag (test_agent_routing.RouterRuleTests.test_llm_failure_falls_back_to_rag) ... ok
+test_llm_fallback (test_agent_routing.RouterRuleTests.test_llm_fallback) ... ok
+test_manual_mode_is_rag_only (test_agent_routing.RouterRuleTests.test_manual_mode_is_rag_only) ... ok
+test_model_decides_complete_request_before_heuristic (test_agent_routing.RouterRuleTests.test_model_decides_complete_request_before_heuristic) ... ok
+test_rag_rule (test_agent_routing.RouterRuleTests.test_rag_rule) ... ok
+test_stats_rule (test_agent_routing.RouterRuleTests.test_stats_rule) ... ok
+test_no_upgrade_commits_rag (test_agent_routing.ServiceUpgradeBranchTests.test_no_upgrade_commits_rag) ... ok
+test_upgrade_branch_calls_agent (test_agent_routing.ServiceUpgradeBranchTests.test_upgrade_branch_calls_agent) ... ok
+test_auto_insufficient_with_direction_upgrades (test_agent_routing.UpgradeTests.test_auto_insufficient_with_direction_upgrades) ... ok
+test_manual_never_upgrades (test_agent_routing.UpgradeTests.test_manual_never_upgrades) ... ok
+test_no_upgrade_on_service_failure_or_coverage (test_agent_routing.UpgradeTests.test_no_upgrade_on_service_failure_or_coverage) ... ok
+test_no_upgrade_when_answer_complete (test_agent_routing.UpgradeTests.test_no_upgrade_when_answer_complete) ... ok
+test_no_upgrade_when_budget_exhausted_or_already_used (test_agent_routing.UpgradeTests.test_no_upgrade_when_budget_exhausted_or_already_used) ... ok
+test_no_upgrade_without_feasible_direction (test_agent_routing.UpgradeTests.test_no_upgrade_without_feasible_direction) ... ok
+test_budget_exhaustion_is_terminal (test_agent_security.AgentSecurityTests.test_budget_exhaustion_is_terminal) ... ok
+test_oversized_tool_result_is_clipped (test_agent_security.AgentSecurityTests.test_oversized_tool_result_is_clipped) ... ok
+test_prompt_injection_in_tool_output_does_not_change_scope (test_agent_security.AgentSecurityTests.test_prompt_injection_in_tool_output_does_not_change_scope) ... ok
+test_stats_rejects_arbitrary_sql (test_agent_security.AgentSecurityTests.test_stats_rejects_arbitrary_sql) ... ok
+test_tool_error_and_insufficient_are_distinct (test_agent_security.AgentSecurityTests.test_tool_error_and_insufficient_are_distinct) ... ok
+test_unauthenticated_and_scope_violation (test_agent_security.AgentSecurityTests.test_unauthenticated_and_scope_violation) ... ok
+test_unknown_and_invalid_tool_rejected (test_agent_security.AgentSecurityTests.test_unknown_and_invalid_tool_rejected) ... ok
+test_rate_limit_is_terminal_error_without_answer (test_agent_security.RateLimitTerminalTests.test_rate_limit_is_terminal_error_without_answer) ... ok
+test_detail_cannot_escape_original_time_scope (test_agent_tools.ToolContractTests.test_detail_cannot_escape_original_time_scope) ... ok
+test_detail_no_view_increment (test_agent_tools.ToolContractTests.test_detail_no_view_increment) ... ok
+test_detail_not_found (test_agent_tools.ToolContractTests.test_detail_not_found) ... ok
+test_detail_scope_violation (test_agent_tools.ToolContractTests.test_detail_scope_violation) ... ok
+test_invalid_arguments_rejected (test_agent_tools.ToolContractTests.test_invalid_arguments_rejected) ... ok
+test_search_scope_is_backend_injected (test_agent_tools.ToolContractTests.test_search_scope_is_backend_injected) ... ok
+test_stats_honours_backend_category_scope (test_agent_tools.ToolContractTests.test_stats_honours_backend_category_scope) ... ok
+test_stats_scope_and_args (test_agent_tools.ToolContractTests.test_stats_scope_and_args) ... ok
+test_tool_specs_are_strict_models (test_agent_tools.ToolContractTests.test_tool_specs_are_strict_models) ... ok
+test_unauthenticated_rejected (test_agent_tools.ToolContractTests.test_unauthenticated_rejected) ... ok
+test_unknown_tool_rejected (test_agent_tools.ToolContractTests.test_unknown_tool_rejected) ... ok
+test_search_args_bounds (test_agent_tools.ToolModelTests.test_search_args_bounds) ... ok
+test_stats_enum (test_agent_tools.ToolModelTests.test_stats_enum) ... ok
+test_legacy_proxy_never_runs_even_if_mounted (test_ai_mount.LegacyProtectionTests.test_legacy_proxy_never_runs_even_if_mounted) ... ok
+test_authenticated_ai_routes_mounted (test_ai_mount.MountTests.test_authenticated_ai_routes_mounted) ... ok
+test_owner_scoped_crud_and_model_whitelist (test_ai_v1.ApiTests.test_owner_scoped_crud_and_model_whitelist) ... skipped 'isolated MySQL required'
+test_actual_config_requires_both_capabilities (test_ai_v1.ModelWhitelistTests.test_actual_config_requires_both_capabilities) ... ok
+test_configured_ollama_model_is_selectable (test_ai_v1.ModelWhitelistTests.test_configured_ollama_model_is_selectable) ... ok
+test_coverage_response_is_saved_and_keeps_original_time_scope (test_answer.AnswerBoundaryTests.test_coverage_response_is_saved_and_keeps_original_time_scope) ... ok
+test_database_logging_hides_parameters (test_answer.AnswerBoundaryTests.test_database_logging_hides_parameters) ... ok
+test_regeneration_freezes_time_and_rejects_changed_scope (test_answer.AnswerBoundaryTests.test_regeneration_freezes_time_and_rejects_changed_scope) ... ok
+test_request_cannot_override_authenticated_user (test_answer.AnswerBoundaryTests.test_request_cannot_override_authenticated_user) ... ok
+test_service_failure_is_not_no_evidence (test_answer.AnswerBoundaryTests.test_service_failure_is_not_no_evidence) ... ok
+test_calibrated_estimator_and_dynamic_allocation (test_budget.BudgetTests.test_calibrated_estimator_and_dynamic_allocation) ... ok
+test_capacity_and_exact_fixed_boundary (test_budget.BudgetTests.test_capacity_and_exact_fixed_boundary) ... ok
+test_reject_unsafe_inputs (test_budget.BudgetTests.test_reject_unsafe_inputs) ... ok
+test_unicode_envelopes_and_schema_are_explicit_estimates (test_budget.BudgetTests.test_unicode_envelopes_and_schema_are_explicit_estimates) ... ok
+test_allocate_budget_rejects_overflow (test_c41_contract.C41ContractTests.test_allocate_budget_rejects_overflow) ... ok
+test_allocate_budget_reserves_output_and_safety (test_c41_contract.C41ContractTests.test_allocate_budget_reserves_output_and_safety) ... ok
+test_counter_is_byte_envelope_not_exact (test_c41_contract.C41ContractTests.test_counter_is_byte_envelope_not_exact) ... ok
+test_generation_rejects_over_budget (test_c41_contract.C41ContractTests.test_generation_rejects_over_budget) ... ok
+test_guarded_manager_rejects_reserve_below_output (test_c41_contract.C41ContractTests.test_guarded_manager_rejects_reserve_below_output) ... ok
+test_output_settings_bound_provider_max (test_c41_contract.C41ContractTests.test_output_settings_bound_provider_max) ... ok
+test_detail_paginates_and_stale_documents_are_excluded (test_catalog.CatalogTests.test_detail_paginates_and_stale_documents_are_excluded) ... ok
+test_fifty_items_are_individually_cited_and_scoped (test_catalog.CatalogTests.test_fifty_items_are_individually_cited_and_scoped) ... ok
+test_fifty_long_entries_fit_request_storage_budget (test_catalog.CatalogTests.test_fifty_long_entries_fit_request_storage_budget) ... ok
+test_missing_category_and_markdown_are_safe (test_catalog.CatalogTests.test_missing_category_and_markdown_are_safe) ... ok
+test_catalog_count_pagination_scope_and_citations (test_catalog_mysql.CatalogMysqlTests.test_catalog_count_pagination_scope_and_citations) ... skipped 'disposable MySQL database required'
+test_admitted_post_commit_work_keeps_redis_lease (test_chat_execution.ExecutionTests.test_admitted_post_commit_work_keeps_redis_lease) ... ok
+test_cancellation_reaches_work_before_database_fence_returns (test_chat_execution.ExecutionTests.test_cancellation_reaches_work_before_database_fence_returns) ... ok
+test_capability_expires_when_operation_finishes (test_chat_execution.ExecutionTests.test_capability_expires_when_operation_finishes) ... ok
+test_deadline_covers_slow_admission (test_chat_execution.ExecutionTests.test_deadline_covers_slow_admission) ... ok
+test_duplicate_and_atomic_completion (test_chat_execution.ExecutionTests.test_duplicate_and_atomic_completion) ... ok
+test_hung_release_does_not_block_request (test_chat_execution.ExecutionTests.test_hung_release_does_not_block_request) ... ok
+test_inflight_commit_reports_authoritative_outcome (test_chat_execution.ExecutionTests.test_inflight_commit_reports_authoritative_outcome) ... ok
+test_lost_heartbeat_and_user_cancellation_stop_work (test_chat_execution.ExecutionTests.test_lost_heartbeat_and_user_cancellation_stop_work) ... ok
+test_no_answer_is_not_completed (test_chat_execution.ExecutionTests.test_no_answer_is_not_completed) ... ok
+test_stopped_heartbeat_never_restarts_after_suppressed_cancel (test_chat_execution.ExecutionTests.test_stopped_heartbeat_never_restarts_after_suppressed_cancel) ... ok
+test_timeout_cancels_work_and_releases (test_chat_execution.ExecutionTests.test_timeout_cancels_work_and_releases) ... ok
+test_timeout_fences_before_slow_cancel_cleanup (test_chat_execution.ExecutionTests.test_timeout_fences_before_slow_cancel_cleanup) ... ok
+test_concurrency_rate_idempotency_and_release (test_chat_limits.RedisTests.test_concurrency_rate_idempotency_and_release) ... skipped 'isolated Redis namespace required'
+test_invalid_inputs_and_closed_failure (test_chat_limits.ValidationTests.test_invalid_inputs_and_closed_failure) ... ok
+test_idempotency_owner_and_terminal_fencing (test_chat_requests.RequestTests.test_idempotency_owner_and_terminal_fencing) ... skipped 'isolated MySQL required'
+test_disconnect_cancels_work (test_chat_streaming.StreamingTests.test_disconnect_cancels_work) ... ok
+test_disconnect_does_not_cancel_draining_worker_twice (test_chat_streaming.StreamingTests.test_disconnect_does_not_cancel_draining_worker_twice) ... ok
+test_errors_are_terminal_and_sanitized (test_chat_streaming.StreamingTests.test_errors_are_terminal_and_sanitized) ... ok
+test_events_are_provisional_until_result_is_committed (test_chat_streaming.StreamingTests.test_events_are_provisional_until_result_is_committed) ... ok
+test_frame_json_encodes_newlines_and_unicode (test_chat_streaming.StreamingTests.test_frame_json_encodes_newlines_and_unicode) ... ok
+test_partial_storage_failure_does_not_emit_unsaved_delta (test_chat_streaming.StreamingTests.test_partial_storage_failure_does_not_emit_unsaved_delta) ... ok
+test_real_redis_lease_remains_until_cancelled_work_drains (test_chat_streaming.StreamingTests.test_real_redis_lease_remains_until_cancelled_work_drains) ... skipped 'isolated Redis required'
+test_route_validates_headers_and_returns_sse (test_chat_streaming.StreamingTests.test_route_validates_headers_and_returns_sse) ... ok
+test_empty_title_budget_and_parameters (test_chunking.ChunkTests.test_empty_title_budget_and_parameters) ... ok
+test_paragraph_boundary_precedes_later_sentence (test_chunking.ChunkTests.test_paragraph_boundary_precedes_later_sentence) ... ok
+test_reproducible_positions_and_budget (test_chunking.ChunkTests.test_reproducible_positions_and_budget) ... ok
+test_invalid_and_merge (test_context.ContextTests.test_invalid_and_merge) ... ok
+test_short_and_long_neighbor_scoped_and_budgeted (test_context.ContextTests.test_short_and_long_neighbor_scoped_and_budgeted) ... ok
+test_migration_matches_unsigned_user_primary_key (test_conversations.ConversationTests.test_migration_matches_unsigned_user_primary_key) ... skipped 'explicit isolated MySQL test required'
+test_ownership_history_versions_and_cascade (test_conversations.ConversationTests.test_ownership_history_versions_and_cascade) ... skipped 'explicit isolated MySQL test required'
+test_answer_snapshot_judge_and_failure_are_preserved (test_evaluation.BudgetGuardTests.test_answer_snapshot_judge_and_failure_are_preserved) ... ok
+test_calls_reserved_before_factory_and_no_retries (test_evaluation.BudgetGuardTests.test_calls_reserved_before_factory_and_no_retries) ... llm request_id=0ab57b60021b43e099edadfbb5d0758d attempt=1 code=provider_error
+ok
+test_independent_judge_budget_prices_models_separately (test_evaluation.BudgetGuardTests.test_independent_judge_budget_prices_models_separately) ... ok
+test_judge_lease_lost_blocks_model (test_evaluation.BudgetGuardTests.test_judge_lease_lost_blocks_model) ... ok
+test_judge_uses_same_shared_budget (test_evaluation.BudgetGuardTests.test_judge_uses_same_shared_budget) ... ok
+test_priced_model_and_estimated_input_enforced_before_call (test_evaluation.BudgetGuardTests.test_priced_model_and_estimated_input_enforced_before_call) ... ok
+test_snapshot_query_is_user_and_conversation_scoped (test_evaluation.BudgetGuardTests.test_snapshot_query_is_user_and_conversation_scoped) ... ok
+test_unknown_price_and_insufficient_budget_stop (test_evaluation.BudgetGuardTests.test_unknown_price_and_insufficient_budget_stop) ... ok
+test_candidate_cannot_self_promote (test_evaluation.CandidateContractTests.test_candidate_cannot_self_promote) ... ok
+test_candidate_unknown_and_review_conversion (test_evaluation.CandidateContractTests.test_candidate_unknown_and_review_conversion) ... ok
+test_cost_unknown_or_explicit (test_evaluation.EvaluationTests.test_cost_unknown_or_explicit) ... ok
+test_dataset_rejects_unverified_and_cross_split (test_evaluation.EvaluationTests.test_dataset_rejects_unverified_and_cross_split) ... ok
+test_metrics_dedup_fixed_k_and_unknown (test_evaluation.EvaluationTests.test_metrics_dedup_fixed_k_and_unknown) ... ok
+test_runner_retains_missing_and_failures (test_evaluation.EvaluationTests.test_runner_retains_missing_and_failures) ... ok
+test_source_mapping_monotonic_allows_identical_spans (test_evaluation.EvaluationTests.test_source_mapping_monotonic_allows_identical_spans) ... ok
+test_verified_dataset_rejects_mixed_index_versions (test_evaluation.EvaluationTests.test_verified_dataset_rejects_mixed_index_versions) ... ok
+test_answer_adapter_reuses_s04_and_admission (test_evaluation.ExecutorTests.test_answer_adapter_reuses_s04_and_admission) ... ok
+test_gates_timeouts_freeze_and_retrieval_depth (test_evaluation.ExecutorTests.test_gates_timeouts_freeze_and_retrieval_depth) ... ok
+test_global_index_applies_to_no_evidence_cases (test_evaluation.ExecutorTests.test_global_index_applies_to_no_evidence_cases) ... ok
+test_search_adapter_uses_s03_and_rejects_wrong_index (test_evaluation.ExecutorTests.test_search_adapter_uses_s03_and_rejects_wrong_index) ... ok
+test_guard_and_injected_evaluator (test_evaluation.RagasAdapterTests.test_guard_and_injected_evaluator) ... ok
+test_committed_answer_retains_lease_through_fake_judge (test_evaluation_lease_integration.EvaluationLeaseIntegration.test_committed_answer_retains_lease_through_fake_judge) ... skipped 'isolated services required'
+test_only_scoped_current_original_spans_are_registered (test_evidence.EvidenceTests.test_only_scoped_current_original_spans_are_registered) ... ok
+test_ambiguous_month_and_persisted_clarification (test_followup.FollowupTests.test_ambiguous_month_and_persisted_clarification) ... ok
+test_calendar_months (test_followup.FollowupTests.test_calendar_months) ... ok
+test_aggregate_statistics_are_not_attributed_to_news (test_generation.GenerationTests.test_aggregate_statistics_are_not_attributed_to_news) ... ok
+test_citations_fail_closed_and_budget (test_generation.GenerationTests.test_citations_fail_closed_and_budget) ... ok
+test_cited_partial_is_not_discarded_for_insufficient_status (test_generation.GenerationTests.test_cited_partial_is_not_discarded_for_insufficient_status) ... ok
+test_direct_and_indirect_injection_cannot_create_references (test_generation.GenerationTests.test_direct_and_indirect_injection_cannot_create_references) ... ok
+test_empty_failure_and_untrusted_context (test_generation.GenerationTests.test_empty_failure_and_untrusted_context) ... answer generation failed category=RuntimeError validation=not_available code=
+ok
+test_incremental_prefix_checks_top_level_fields_and_escapes (test_generation.GenerationTests.test_incremental_prefix_checks_top_level_fields_and_escapes) ... ok
+test_invalid_stream_logs_only_shape_not_model_content (test_generation.GenerationTests.test_invalid_stream_logs_only_shape_not_model_content) ... ok
+test_output_is_plain_text_not_html_or_links (test_generation.GenerationTests.test_output_is_plain_text_not_html_or_links) ... ok
+test_output_settings_are_separate_and_provider_bounded (test_generation.GenerationTests.test_output_settings_are_separate_and_provider_bounded) ... ok
+test_partial_explanation_is_saved_at_end_without_duplicates (test_generation.GenerationTests.test_partial_explanation_is_saved_at_end_without_duplicates) ... ok
+test_status_first_stream_still_yields_real_deltas (test_generation.GenerationTests.test_status_first_stream_still_yields_real_deltas) ... ok
+test_stream_failure_never_creates_valid_result (test_generation.GenerationTests.test_stream_failure_never_creates_valid_result) ... answer generation failed category=RuntimeError validation=not_available code=
+ok
+test_streamed_json_is_provisional_until_citation_validation (test_generation.GenerationTests.test_streamed_json_is_provisional_until_citation_validation) ... ok
+test_database_failure_marks_readiness_unavailable (test_health.HealthTests.test_database_failure_marks_readiness_unavailable) ... ok
+test_news_readiness_independent_of_ai (test_health.HealthTests.test_news_readiness_independent_of_ai) ... ok
+test_missing_news_tables_report_unavailable (test_health.ProbeSchemaTests.test_missing_news_tables_report_unavailable) ... skipped 'isolated MySQL required'
+test_news_probe_checks_both_business_tables (test_health.ProbeSchemaTests.test_news_probe_checks_both_business_tables) ... ok
+test_environment_isolated_configuration_and_defaults (test_health.RedisConfigTests.test_environment_isolated_configuration_and_defaults) ... ok
+test_full_lifecycle_and_recovery (test_indexing.IndexingTests.test_full_lifecycle_and_recovery) ... skipped 'explicit isolated service test required'
+test_mysql_ranges (test_indexing_safety.ImportValidationTests.test_mysql_ranges) ... ok
+test_cancel_waits_for_side_effect_completion (test_indexing_safety.SafetyTests.test_cancel_waits_for_side_effect_completion) ... ok
+test_configuration_name_boundaries (test_indexing_safety.SafetyTests.test_configuration_name_boundaries) ... ok
+test_gates_required (test_judge_metrics.JudgeGuard.test_gates_required) ... ok
+test_metered_manager_required (test_judge_metrics.JudgeGuard.test_metered_manager_required) ... ok
+test_empty_reason_rejected (test_judge_metrics.JudgeScoresContract.test_empty_reason_rejected) ... ok
+test_extra_fields_rejected (test_judge_metrics.JudgeScoresContract.test_extra_fields_rejected) ... ok
+test_int_values_are_coerced (test_judge_metrics.JudgeScoresContract.test_int_values_are_coerced) ... ok
+test_out_of_range_rejected (test_judge_metrics.JudgeScoresContract.test_out_of_range_rejected) ... ok
+test_single_call_records_budget (test_judge_metrics.JudgeWithRedis.test_single_call_records_budget) ... skipped 'isolated Redis required'
+test_cancel_and_early_close_release_resources (test_llm.ManagerTests.test_cancel_and_early_close_release_resources) ... ok
+test_cancel_generate_closes_clients_without_retry (test_llm.ManagerTests.test_cancel_generate_closes_clients_without_retry) ... ok
+test_capability_denial (test_llm.ManagerTests.test_capability_denial) ... ok
+test_concurrent_calls_keep_request_identity (test_llm.ManagerTests.test_concurrent_calls_keep_request_identity) ... ok
+test_consumer_pause_does_not_cancel_consumer (test_llm.ManagerTests.test_consumer_pause_does_not_cancel_consumer) ... ok
+test_empty_stream_has_no_success_terminal (test_llm.ManagerTests.test_empty_stream_has_no_success_terminal) ... llm request_id=831152920e704fd6aaf387f3f35e92eb attempt=1 code=invalid_response
+ok
+test_error_logs_do_not_echo_provider_body_or_prompt (test_llm.ManagerTests.test_error_logs_do_not_echo_provider_body_or_prompt) ... ok
+test_first_content_deadline_empty_chunks_do_not_reset (test_llm.ManagerTests.test_first_content_deadline_empty_chunks_do_not_reset) ... llm request_id=6b7cd3b3a2d448c68dc05d7f3f099cb4 attempt=1 code=timeout
+llm request_id=6b7cd3b3a2d448c68dc05d7f3f099cb4 attempt=2 code=timeout
+llm request_id=6b7cd3b3a2d448c68dc05d7f3f099cb4 attempt=3 code=timeout
+ok
+test_generate_and_unknown_usage (test_llm.ManagerTests.test_generate_and_unknown_usage) ... ok
+test_invalid_input_and_model_never_call_provider (test_llm.ManagerTests.test_invalid_input_and_model_never_call_provider) ... ok
+test_message_size_boundaries (test_llm.ManagerTests.test_message_size_boundaries) ... ok
+test_nonrecoverable_empty_response (test_llm.ManagerTests.test_nonrecoverable_empty_response) ... llm request_id=0438ccd2b4744c4e8203666a8a310a54 attempt=1 code=invalid_response
+ok
+test_safe_retries_and_errors (test_llm.ManagerTests.test_safe_retries_and_errors) ... llm request_id=cb26aea418aa43b9a9aa998a0a02f3b9 attempt=1 code=rate_limit
+llm request_id=cb26aea418aa43b9a9aa998a0a02f3b9 attempt=2 code=rate_limit
+llm request_id=cb26aea418aa43b9a9aa998a0a02f3b9 attempt=3 code=rate_limit
+llm request_id=2cfccb9db3f44694953c97529bade3c3 attempt=1 code=unavailable
+llm request_id=2cfccb9db3f44694953c97529bade3c3 attempt=2 code=unavailable
+llm request_id=2cfccb9db3f44694953c97529bade3c3 attempt=3 code=unavailable
+llm request_id=20ed83a452af40c6a927b5e994050eb4 attempt=1 code=authentication
+llm request_id=d1f9730759d047bf95b9e439db319414 attempt=1 code=invalid_request
+llm request_id=11128dc9bcee4b19a6f527bfd6634e1f attempt=1 code=rate_limit
+ok
+test_stream_deltas_usage_and_cleanup (test_llm.ManagerTests.test_stream_deltas_usage_and_cleanup) ... ok
+test_stream_pulls_from_different_tasks (test_llm.ManagerTests.test_stream_pulls_from_different_tasks) ... ok
+test_stream_retry_before_text_only (test_llm.ManagerTests.test_stream_retry_before_text_only) ... llm request_id=62fa957c2d634e70b0a40735a3c16c5c attempt=1 code=rate_limit
+llm request_id=9682490e18cd4272974798a84d6778b0 attempt=1 code=rate_limit
+ok
+test_structured_output_and_invalid_schema (test_llm.ManagerTests.test_structured_output_and_invalid_schema) ... llm request_id=bb64e79d79594591a0c67d789c839fca attempt=1 code=invalid_response
+ok
+test_tool_arguments_are_validated_and_never_executed (test_llm.ManagerTests.test_tool_arguments_are_validated_and_never_executed) ... llm request_id=51ef370eb47c4e7cb53486753a90b70f attempt=1 code=invalid_response
+llm request_id=64b0178882d047e384a9941cfcab0b2d attempt=1 code=invalid_response
+ok
+test_total_deadline_includes_backoff (test_llm.ManagerTests.test_total_deadline_includes_backoff) ... llm request_id=31c8d59fb082452081b463664d9984a4 attempt=1 code=rate_limit
+ok
+test_official_adapters_and_owned_clients (test_llm.OfficialAdapterTests.test_official_adapters_and_owned_clients) ... ok
+test_structured_stream_rejects_truncation_even_with_valid_json (test_llm.OfficialAdapterTests.test_structured_stream_rejects_truncation_even_with_valid_json) ... Executing <Task pending name='Task-1007' coro=<OfficialAdapterTests.test_structured_stream_rejects_truncation_even_with_valid_json() running at /Users/arigardo/Desktop/toutiao/toutiao_backend/tests/test_llm.py:306> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/futures.py:389, Task.task_wakeup()] created at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:448> cb=[_run_until_complete_cb() at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:181] created at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py:100> took 0.190 seconds
+llm request_id=7d3d5ed1571140f1b7fd93b4609ded33 attempt=1 code=invalid_response
+llm request_id=2fc5954b2f2244648933f45d2e6727c6 attempt=1 code=invalid_response
+llm request_id=3b9291a1c55d421095aed73f7f3c0c08 attempt=1 code=invalid_response
+ok
+test_structured_stream_uses_official_schema_and_preserves_chunks (test_llm.OfficialAdapterTests.test_structured_stream_uses_official_schema_and_preserves_chunks) ... ok
+test_default_does_not_call_a_real_provider (test_llm_cli.EntryTests.test_default_does_not_call_a_real_provider) ... ok
+test_invalid_model_rejected_before_credentials (test_llm_cli.EntryTests.test_invalid_model_rejected_before_credentials) ... ok
+test_public_allowlist_without_secret (test_llm_cli.EntryTests.test_public_allowlist_without_secret) ... ok
+test_invalid_contracts (test_llm_conf.ConfigTests.test_invalid_contracts) ... ok
+test_missing_secret_and_safe_config_errors (test_llm_conf.ConfigTests.test_missing_secret_and_safe_config_errors) ... ok
+test_policy_boundaries (test_llm_conf.ConfigTests.test_policy_boundaries) ... ok
+test_selection_and_public_projection (test_llm_conf.ConfigTests.test_selection_and_public_projection) ... ok
+test_local_and_docker_endpoints_are_narrowly_allowed (test_llm_conf.MigrationConfigTests.test_local_and_docker_endpoints_are_narrowly_allowed) ... ok
+test_multiple_models_and_credential_name (test_llm_conf.MigrationConfigTests.test_multiple_models_and_credential_name) ... ok
+test_cpu_and_non_oom_errors_propagate (test_local_models.FallbackTests.test_cpu_and_non_oom_errors_propagate) ... ok
+test_explicit_unavailable_device_is_observable (test_local_models.FallbackTests.test_explicit_unavailable_device_is_observable) ... ok
+test_load_oom_retries_cpu_once (test_local_models.FallbackTests.test_load_oom_retries_cpu_once) ... ok
+test_real_cpu_embedding_validation_and_close (test_local_models.LocalTests.test_real_cpu_embedding_validation_and_close) ... Loading weights:   0%|          | 0/391 [00:00<?, ?it/s]Loading weights: 100%|██████████| 391/391 [00:00<00:00, 9296.69it/s]
+Executing <Task pending name='Task-1068' coro=<LocalTests.test_real_cpu_embedding_validation_and_close() running at /Users/arigardo/Desktop/toutiao/toutiao_backend/tests/test_local_models.py:26> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/futures.py:389, Task.task_wakeup()] created at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:448> cb=[_run_until_complete_cb() at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:181] created at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py:100> took 0.142 seconds
+ok
+test_reranker_pair_budget (test_local_models.LocalTests.test_reranker_pair_budget) ... Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 9473.59it/s]
+Executing <Task finished name='Task-1073' coro=<LocalTests.test_reranker_pair_budget() done, defined at /Users/arigardo/Desktop/toutiao/toutiao_backend/tests/test_local_models.py:28> result=None created at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py:100> took 0.278 seconds
+ok
+test_separate_instances_do_not_infer_concurrently (test_local_models.SharedInferenceTests.test_separate_instances_do_not_infer_concurrently) ... Executing <Task finished name='Task-1078' coro=<SharedInferenceTests.test_separate_instances_do_not_infer_concurrently() done, defined at /Users/arigardo/Desktop/toutiao/toutiao_backend/tests/test_local_models.py:69> result=None created at /Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py:100> took 0.271 seconds
+ok
+test_threshold_originals_failure_and_competing_updates (test_memory.MemoryTests.test_threshold_originals_failure_and_competing_updates) ... skipped 'isolated MySQL required'
+test_identity_unchanged_and_conflicts_rejected (test_model_migration.IndexMigrationTests.test_identity_unchanged_and_conflicts_rejected) ... ok
+test_public_list_is_default_first_and_hides_secrets (test_model_migration.ModelListTests.test_public_list_is_default_first_and_hides_secrets) ... ok
+test_missing_news_raises (test_news_interpret.NewsInterpretTests.test_missing_news_raises) ... ok
+test_prompt_binds_only_current_news (test_news_interpret.NewsInterpretTests.test_prompt_binds_only_current_news) ... ok
+test_stream_yields_chunks (test_news_interpret.NewsInterpretTests.test_stream_yields_chunks) ... ok
+test_duplicate_content_preserves_distinct_source_and_time (test_news_loader.LoaderTests.test_duplicate_content_preserves_distinct_source_and_time) ... ok
+test_empty_missing_and_revision (test_news_loader.LoaderTests.test_empty_missing_and_revision) ... ok
+test_html_cell_boundaries_preserve_numeric_facts (test_news_loader.LoaderTests.test_html_cell_boundaries_preserve_numeric_facts) ... ok
+test_html_offsets_and_facts (test_news_loader.LoaderTests.test_html_offsets_and_facts) ... ok
+test_time_modes_and_no_double_conversion (test_news_loader.LoaderTests.test_time_modes_and_no_double_conversion) ... ok
+test_unicode_entities_and_invalid (test_news_loader.LoaderTests.test_unicode_entities_and_invalid) ... ok
+test_additive_rewrite_and_constraint_preservation (test_query_analysis.QueryAnalysisTests.test_additive_rewrite_and_constraint_preservation) ... ok
+test_disabled_unavailable_invalid_and_failure (test_query_analysis.QueryAnalysisTests.test_disabled_unavailable_invalid_and_failure) ... ok
+test_cancel_without_pending_says_nothing_pending (test_query_understanding.UnderstandingTests.test_cancel_without_pending_says_nothing_pending) ... ok
+test_catalog_does_not_drop_filters (test_query_understanding.UnderstandingTests.test_catalog_does_not_drop_filters) ... ok
+test_catalog_scope_validator_can_prevent_broadening (test_query_understanding.UnderstandingTests.test_catalog_scope_validator_can_prevent_broadening) ... ok
+test_category_list_uses_database_path_and_persists_continuation (test_query_understanding.UnderstandingTests.test_category_list_uses_database_path_and_persists_continuation) ... ok
+test_clarification_is_saved_as_owned_conversation_state (test_query_understanding.UnderstandingTests.test_clarification_is_saved_as_owned_conversation_state) ... ok
+test_explicit_cancellation_and_negation (test_query_understanding.UnderstandingTests.test_explicit_cancellation_and_negation) ... ok
+test_model_receives_history_pending_and_reference_time (test_query_understanding.UnderstandingTests.test_model_receives_history_pending_and_reference_time) ... ok
+test_original_time_scope_survives_understanding_for_both_routes (test_query_understanding.UnderstandingTests.test_original_time_scope_survives_understanding_for_both_routes) ... ok
+test_rag_upgrade_reuses_existing_turn_and_memory (test_query_understanding.UnderstandingTests.test_rag_upgrade_reuses_existing_turn_and_memory) ... ok
+test_repeated_wrong_cancellation_preserves_composite_task (test_query_understanding.UnderstandingTests.test_repeated_wrong_cancellation_preserves_composite_task) ... discarded uncorroborated cancellation decision
+ok
+test_routes_completed_goals_without_losing_user_turn (test_query_understanding.UnderstandingTests.test_routes_completed_goals_without_losing_user_turn) ... ok
+test_wrong_cancellation_does_not_discard_user_task (test_query_understanding.UnderstandingTests.test_wrong_cancellation_does_not_discard_user_task) ... discarded uncorroborated cancellation decision
+ok
+test_admitted_faithfulness_retains_lease (test_ragas_admission_integration.RagasAdmissionIntegration.test_admitted_faithfulness_retains_lease) ... skipped 'isolated RAGAS, Redis and MySQL required'
+test_dependency_check_does_not_import_or_claim_compatibility (test_ragas_preparation.PreparationTests.test_dependency_check_does_not_import_or_claim_compatibility) ... ok
+test_invalid_rows_are_not_silently_scored (test_ragas_preparation.PreparationTests.test_invalid_rows_are_not_silently_scored) ... ok
+test_mapping_retains_failed_and_unanswerable_ids (test_ragas_preparation.PreparationTests.test_mapping_retains_failed_and_unanswerable_ids) ... ok
+test_explicit_article_rule_rejects_ambiguous_or_other_references (test_reference.ReferenceTests.test_explicit_article_rule_rejects_ambiguous_or_other_references) ... ok
+test_explicit_quoted_article_is_resolved_without_model_guess (test_reference.ReferenceTests.test_explicit_quoted_article_is_resolved_without_model_guess) ... ok
+test_failure_diagnostic_does_not_log_model_or_history (test_reference.ReferenceTests.test_failure_diagnostic_does_not_log_model_or_history) ... ok
+test_resolution_is_history_fragment_and_topic_switch_does_not_inherit (test_reference.ReferenceTests.test_resolution_is_history_fragment_and_topic_switch_does_not_inherit) ... reference resolution fell back category=ValueError
+ok
+test_phone_is_optional_and_unique (test_registration_schema.RegistrationSchemaTests.test_phone_is_optional_and_unique) ... ok
+test_native_branches_and_same_filter (test_retrieval.BranchTests.test_native_branches_and_same_filter) ... skipped 'isolated Qdrant test required'
+test_qdrant_native_rrf_fixed_rankings (test_retrieval.BranchTests.test_qdrant_native_rrf_fixed_rankings) ... skipped 'isolated Qdrant test required'
+test_branch_failures_preserve_scope_and_surface_full_outage (test_retrieval.FaultTests.test_branch_failures_preserve_scope_and_surface_full_outage) ... ok
+test_limits_and_query (test_retrieval.InputTests.test_limits_and_query) ... ok
+test_real_models_synthetic_corpus_and_stale_revisions (test_s03_e2e.EvidenceLifecycleTests.test_real_models_synthetic_corpus_and_stale_revisions) ... skipped 'explicit isolated service test required'
+test_neighbor_expansion_scope_and_revisions (test_s04_context_integration.ContextIntegration.test_neighbor_expansion_scope_and_revisions) ... skipped 'isolated MySQL and Qdrant required'
+test_qdrant_failure_is_not_empty_result_news_remains_available (test_s05_fault_isolation.FaultIsolationTests.test_qdrant_failure_is_not_empty_result_news_remains_available) ... ok
+test_redis_fault_fails_closed_news_remains_available (test_s05_fault_isolation.FaultIsolationTests.test_redis_fault_fails_closed_news_remains_available) ... ok
+test_timeout_and_midstream_failure_do_not_create_success (test_s05_fault_isolation.FaultIsolationTests.test_timeout_and_midstream_failure_do_not_create_success) ... ok
+test_real_news_endpoints_remain_available_during_injected_ai_faults (test_s05_fault_isolation.RealDatabaseFaultIsolationTests.test_real_news_endpoints_remain_available_during_injected_ai_faults) ... skipped 'isolated MySQL required'
+test_agent_events_include_route_and_tools (test_s07_modes.AgentStreamTests.test_agent_events_include_route_and_tools) ... ok
+test_agent_mode_uses_agent_stream (test_s07_modes.ModeRoutingTests.test_agent_mode_uses_agent_stream) ... ok
+test_auto_mode_routes_by_capability (test_s07_modes.ModeRoutingTests.test_auto_mode_routes_by_capability) ... ok
+test_invalid_mode_rejected (test_s07_modes.ModeRoutingTests.test_invalid_mode_rejected) ... ok
+test_rag_mode_uses_existing_stream (test_s07_modes.ModeRoutingTests.test_rag_mode_uses_existing_stream) ... ok
+test_agent_query_cannot_drop_original_publication_scope (test_search.CoordinatorTests.test_agent_query_cannot_drop_original_publication_scope) ... ok
+test_event_does_not_filter_publication (test_search.CoordinatorTests.test_event_does_not_filter_publication) ... ok
+test_intent_scope_and_invalid (test_search.CoordinatorTests.test_intent_scope_and_invalid) ... ok
+test_original_constraints_and_bounded_original_fallback (test_search.CoordinatorTests.test_original_constraints_and_bounded_original_fallback) ... ok
+test_outside_coverage_empty_and_failure_are_distinct (test_search.CoordinatorTests.test_outside_coverage_empty_and_failure_are_distinct) ... ok
+test_unclear_date_semantics_still_searches_without_publication_filter (test_search.CoordinatorTests.test_unclear_date_semantics_still_searches_without_publication_filter) ... ok
+test_artifact_verification_and_path_safety (test_search_factory.FactoryTests.test_artifact_verification_and_path_safety) ... ok
+test_close_failure_still_releases_remaining_resources (test_search_factory.FactoryTests.test_close_failure_still_releases_remaining_resources) ... /Users/arigardo/Desktop/toutiao/toutiao_backend/services/rag/search.py:173: FutureWarning: Legacy reranker path is deprecated; add reranker_path to index JSON
+  resolved_reranker = resolve_reranker_path(config, reranker_path)
+ok
+test_lifetime_closes_owned_resources_on_error (test_search_factory.FactoryTests.test_lifetime_closes_owned_resources_on_error) ... ok
+test_llm_semantic_classification_cannot_change_dates (test_temporal.TemporalTests.test_llm_semantic_classification_cannot_change_dates) ... ok
+test_relative_calendar_and_boundaries (test_temporal.TemporalTests.test_relative_calendar_and_boundaries) ... ok
+test_clarify_refresh_resume_and_topic_switch (test_understanding_e2e.UnderstandingE2E.test_clarify_refresh_resume_and_topic_switch) ... skipped 'disposable MySQL database required'
+test_refresh_isolation_completion_and_topic_switch (test_understanding_persistence.PendingPersistenceTests.test_refresh_isolation_completion_and_topic_switch) ... skipped 'disposable MySQL database required'
+test_native_index_idempotency_versions_and_invalid_vectors (test_vector_store.VectorTests.test_native_index_idempotency_versions_and_invalid_vectors) ... skipped 'explicit isolated Qdrant test required'
+
+----------------------------------------------------------------------
+Ran 279 tests in 20.756s
+
+OK (skipped=29)

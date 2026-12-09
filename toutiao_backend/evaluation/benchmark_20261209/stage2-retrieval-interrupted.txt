@@ -1,0 +1,43 @@
+/Users/arigardo/Desktop/toutiao/toutiao_backend/services/rag/search.py:173: FutureWarning: Legacy reranker path is deprecated; add reranker_path to index JSON
+  resolved_reranker = resolve_reranker_path(config, reranker_path)
+Loading weights:   0%|          | 0/391 [00:00<?, ?it/s]Loading weights: 100%|██████████| 391/391 [00:00<00:00, 22308.31it/s]
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 24508.84it/s]
+{"completed_round": -1, "warmup": true}
+Traceback (most recent call last):
+  File "/Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 118, in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/base_events.py", line 691, in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/evaluation/benchmark_20261209/stage2_retrieval.py", line 50, in main
+    result=await search.search(case.question,now=datetime(2026,12,7,tzinfo=timezone.utc),mode=mode,top_k=5,rewrite=False,include_criteria=True)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/services/rag/search.py", line 110, in search
+    result = await self.retrieval.search(query_text, mode=mode, criteria=criteria, top_k=top_k)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/services/rag/retrieval.py", line 140, in search
+    points = await self.validator.valid_points(points)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/services/indexing/engine.py", line 199, in valid_points
+    documents = await self.source.read_many(sorted(ids))
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/services/indexing/source.py", line 17, in read_many
+    async with self.sessions() as session:
+               ^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/.venv/lib/python3.12/site-packages/sqlalchemy/ext/asyncio/session.py", line 1379, in __aexit__
+    await asyncio.shield(task)
+asyncio.exceptions.CancelledError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/Users/arigardo/Desktop/toutiao/toutiao_backend/evaluation/benchmark_20261209/stage2_retrieval.py", line 70, in <module>
+    if __name__=='__main__': asyncio.run(main())
+                             ^^^^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 195, in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+  File "/Users/arigardo/Desktop/toutiao/.runtime/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/asyncio/runners.py", line 123, in run
+    raise KeyboardInterrupt()
+KeyboardInterrupt

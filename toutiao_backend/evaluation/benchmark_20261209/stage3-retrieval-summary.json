@@ -1,0 +1,1568 @@
+{
+  "dense": {
+    "all": {
+      "total": 40,
+      "success_status_counts": {
+        "ok": 40
+      },
+      "scored_positive_cases": 34,
+      "no_positive_label": 6,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 40,
+        "mean": 176.82023540037335,
+        "p50": 160.0172914986615,
+        "p95": 267.6327079971088
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9656862745098039,
+        "ndcg": 0.9744391103991605,
+        "hit_rate": 1
+      }
+    },
+    "test": {
+      "total": 25,
+      "success_status_counts": {
+        "ok": 25
+      },
+      "scored_positive_cases": 23,
+      "no_positive_label": 2,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 25,
+        "mean": 173.32238160073757,
+        "p50": 161.35012501035817,
+        "p95": 267.6327079971088
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9782608695652174,
+        "ndcg": 0.9839534675465851,
+        "hit_rate": 1
+      }
+    },
+    "development": {
+      "total": 15,
+      "success_status_counts": {
+        "ok": 15
+      },
+      "scored_positive_cases": 11,
+      "no_positive_label": 4,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 15,
+        "mean": 182.64999173309965,
+        "p50": 148.99479199084453,
+        "p95": 274.88604199606925
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9393939393939394,
+        "ndcg": 0.9545454545454546,
+        "hit_rate": 1
+      }
+    },
+    "by_category": {
+      "不可回答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 0,
+        "no_positive_label": 6,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 183.07386100059375,
+          "p50": 169.17970799840987,
+          "p95": 255.7803329982562
+        },
+        "quality": {
+          "recall": null,
+          "mrr": null,
+          "ndcg": null,
+          "hit_rate": null
+        }
+      },
+      "事实问答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 179.2674164995939,
+          "p50": 161.76237499894341,
+          "p95": 241.4989999961108
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "复杂语义": {
+        "total": 10,
+        "success_status_counts": {
+          "ok": 10
+        },
+        "scored_positive_cases": 10,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 10,
+          "mean": 173.93480419996195,
+          "p50": 160.10150000511203,
+          "p95": 272.96162499987986
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "实体与数字": {
+        "total": 4,
+        "success_status_counts": {
+          "ok": 4
+        },
+        "scored_positive_cases": 4,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 4,
+          "mean": 143.99503149979864,
+          "p50": 143.15641699795378,
+          "p95": 158.8108750001993
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "时间感知": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 196.99122916790657,
+          "p50": 184.51152100169566,
+          "p95": 274.88604199606925
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 0.8055555555555556,
+          "ndcg": 0.8551549589285763,
+          "hit_rate": 1
+        }
+      },
+      "跨新闻": {
+        "total": 8,
+        "success_status_counts": {
+          "ok": 8
+        },
+        "scored_positive_cases": 8,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 8,
+          "mean": 175.18577600094432,
+          "p50": 165.22708300908562,
+          "p95": 267.6327079971088
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      }
+    }
+  },
+  "bm25": {
+    "all": {
+      "total": 40,
+      "success_status_counts": {
+        "ok": 40
+      },
+      "scored_positive_cases": 34,
+      "no_positive_label": 6,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 40,
+        "mean": 143.98299995118577,
+        "p50": 111.8675415054895,
+        "p95": 214.7986670024693
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 1.0,
+        "ndcg": 0.9940275324848893,
+        "hit_rate": 1
+      }
+    },
+    "test": {
+      "total": 25,
+      "success_status_counts": {
+        "ok": 25
+      },
+      "scored_positive_cases": 23,
+      "no_positive_label": 2,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 25,
+        "mean": 154.03033164096996,
+        "p50": 121.71616600244306,
+        "p95": 215.50845900492277
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 1.0,
+        "ndcg": 0.9911711349776625,
+        "hit_rate": 1
+      }
+    },
+    "development": {
+      "total": 15,
+      "success_status_counts": {
+        "ok": 15
+      },
+      "scored_positive_cases": 11,
+      "no_positive_label": 4,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 15,
+        "mean": 127.23744713487879,
+        "p50": 106.0566249943804,
+        "p95": 200.0017919926904
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 1.0,
+        "ndcg": 1.0,
+        "hit_rate": 1
+      }
+    },
+    "by_category": {
+      "不可回答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 0,
+        "no_positive_label": 6,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 152.00545150097847,
+          "p50": 145.03975000116043,
+          "p95": 215.50845900492277
+        },
+        "quality": {
+          "recall": null,
+          "mrr": null,
+          "ndcg": null,
+          "hit_rate": null
+        }
+      },
+      "事实问答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 135.49860383257814,
+          "p50": 112.23597850039368,
+          "p95": 200.0017919926904
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "复杂语义": {
+        "total": 10,
+        "success_status_counts": {
+          "ok": 10
+        },
+        "scored_positive_cases": 10,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 10,
+          "mean": 147.3394915999961,
+          "p50": 115.8312495026621,
+          "p95": 228.1397089973325
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "实体与数字": {
+        "total": 4,
+        "success_status_counts": {
+          "ok": 4
+        },
+        "scored_positive_cases": 4,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 4,
+          "mean": 173.46283350343583,
+          "p50": 191.93868750880938,
+          "p95": 202.22395900054835
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "时间感知": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 122.18576383747859,
+          "p50": 105.43702099676011,
+          "p95": 204.09708299848717
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "跨新闻": {
+        "total": 8,
+        "success_status_counts": {
+          "ok": 8
+        },
+        "scored_positive_cases": 8,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 8,
+          "mean": 141.74185412593943,
+          "p50": 108.88908350170823,
+          "p95": 213.1277919979766
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 0.9746170130607796,
+          "hit_rate": 1
+        }
+      }
+    }
+  },
+  "hybrid": {
+    "all": {
+      "total": 40,
+      "success_status_counts": {
+        "ok": 40
+      },
+      "scored_positive_cases": 34,
+      "no_positive_label": 6,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 40,
+        "mean": 205.38079789985204,
+        "p50": 184.63720849103993,
+        "p95": 301.4044580049813
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9852941176470589,
+        "ndcg": 0.9867838394917543,
+        "hit_rate": 1
+      }
+    },
+    "test": {
+      "total": 25,
+      "success_status_counts": {
+        "ok": 25
+      },
+      "scored_positive_cases": 23,
+      "no_positive_label": 2,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 25,
+        "mean": 210.08281163929496,
+        "p50": 185.97666699497495,
+        "p95": 301.6437920014141
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 1.0,
+        "ndcg": 0.9965095995281821,
+        "hit_rate": 1
+      }
+    },
+    "development": {
+      "total": 15,
+      "success_status_counts": {
+        "ok": 15
+      },
+      "scored_positive_cases": 11,
+      "no_positive_label": 4,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 15,
+        "mean": 197.54410833411384,
+        "p50": 175.96841599151958,
+        "p95": 270.36520799447317
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9545454545454546,
+        "ndcg": 0.966448159415587,
+        "hit_rate": 1
+      }
+    },
+    "by_category": {
+      "不可回答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 0,
+        "no_positive_label": 6,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 205.97274299749793,
+          "p50": 202.0959374931408,
+          "p95": 301.4044580049813
+        },
+        "quality": {
+          "recall": null,
+          "mrr": null,
+          "ndcg": null,
+          "hit_rate": null
+        }
+      },
+      "事实问答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 193.0121249970398,
+          "p50": 182.41052099619992,
+          "p95": 270.36520799447317
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "复杂语义": {
+        "total": 10,
+        "success_status_counts": {
+          "ok": 10
+        },
+        "scored_positive_cases": 10,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 10,
+          "mean": 200.67324599949643,
+          "p50": 183.86816699785413,
+          "p95": 281.0350420040777
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "实体与数字": {
+        "total": 4,
+        "success_status_counts": {
+          "ok": 4
+        },
+        "scored_positive_cases": 4,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 4,
+          "mean": 235.3870312545041,
+          "p50": 246.7165205089259,
+          "p95": 301.6437920014141
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "时间感知": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 188.5086735007159,
+          "p50": 166.72806249698624,
+          "p95": 250.72212499799207
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 0.9166666666666666,
+          "ndcg": 0.9384882922619096,
+          "hit_rate": 1
+        }
+      },
+      "跨新闻": {
+        "total": 8,
+        "success_status_counts": {
+          "ok": 8
+        },
+        "scored_positive_cases": 8,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 8,
+          "mean": 217.74876025119738,
+          "p50": 214.09185400261777,
+          "p95": 304.32783300057054
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 0.9899650986435234,
+          "hit_rate": 1
+        }
+      }
+    }
+  },
+  "hybrid_rerank": {
+    "all": {
+      "total": 40,
+      "success_status_counts": {
+        "ok": 40
+      },
+      "scored_positive_cases": 34,
+      "no_positive_label": 6,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 40,
+        "mean": 401.1527739745361,
+        "p50": 381.942916996195,
+        "p95": 496.70904100639746
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9852941176470589,
+        "ndcg": 0.9831725252369911,
+        "hit_rate": 1
+      }
+    },
+    "test": {
+      "total": 25,
+      "success_status_counts": {
+        "ok": 25
+      },
+      "scored_positive_cases": 23,
+      "no_positive_label": 2,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 25,
+        "mean": 401.6219217190519,
+        "p50": 379.6905839990359,
+        "p95": 496.70904100639746
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 0.9782608695652174,
+        "ndcg": 0.9751246025242476,
+        "hit_rate": 1
+      }
+    },
+    "development": {
+      "total": 15,
+      "success_status_counts": {
+        "ok": 15
+      },
+      "scored_positive_cases": 11,
+      "no_positive_label": 4,
+      "failed": 0,
+      "degraded": 0,
+      "latency_ms": {
+        "n": 15,
+        "mean": 400.3708610670098,
+        "p50": 384.00274999730755,
+        "p95": 544.897250001668
+      },
+      "quality": {
+        "recall": 1.0,
+        "mrr": 1.0,
+        "ndcg": 1.0,
+        "hit_rate": 1
+      }
+    },
+    "by_category": {
+      "不可回答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 0,
+        "no_positive_label": 6,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 391.60884049973293,
+          "p50": 383.19129199226154,
+          "p95": 452.4254170100903
+        },
+        "quality": {
+          "recall": null,
+          "mrr": null,
+          "ndcg": null,
+          "hit_rate": null
+        }
+      },
+      "事实问答": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 406.38235383570037,
+          "p50": 380.6562704994576,
+          "p95": 496.70904100639746
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "复杂语义": {
+        "total": 10,
+        "success_status_counts": {
+          "ok": 10
+        },
+        "scored_positive_cases": 10,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 10,
+          "mean": 412.94082519889344,
+          "p50": 398.2850419997703,
+          "p95": 544.897250001668
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "实体与数字": {
+        "total": 4,
+        "success_status_counts": {
+          "ok": 4
+        },
+        "scored_positive_cases": 4,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 4,
+          "mean": 364.5097812550375,
+          "p50": 369.475521001732,
+          "p95": 378.97983301081695
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 1.0,
+          "hit_rate": 1
+        }
+      },
+      "时间感知": {
+        "total": 6,
+        "success_status_counts": {
+          "ok": 6
+        },
+        "scored_positive_cases": 6,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 6,
+          "mean": 404.67040249495767,
+          "p50": 394.9812290011323,
+          "p95": 465.0507909973385
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 0.9166666666666666,
+          "ndcg": 0.9384882922619096,
+          "hit_rate": 1
+        }
+      },
+      "跨新闻": {
+        "total": 8,
+        "success_status_counts": {
+          "ok": 8
+        },
+        "scored_positive_cases": 8,
+        "no_positive_label": 0,
+        "failed": 0,
+        "degraded": 0,
+        "latency_ms": {
+          "n": 8,
+          "mean": 405.3367501237517,
+          "p50": 387.51897949987324,
+          "p95": 509.5499169983668
+        },
+        "quality": {
+          "recall": 1.0,
+          "mrr": 1.0,
+          "ndcg": 0.9746170130607796,
+          "hit_rate": 1
+        }
+      }
+    }
+  },
+  "reranker_comparison": {
+    "positive_cases": 34,
+    "mrr_improved": 1,
+    "mrr_worsened": 1,
+    "mrr_unchanged": 32,
+    "ndcg_improved": 1,
+    "ndcg_worsened": 3,
+    "cases": [
+      {
+        "id": "s05m-01",
+        "split": "test",
+        "category": "事实问答",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "3",
+          "11",
+          "313",
+          "30",
+          "133"
+        ],
+        "rerank_news_ids": [
+          "3",
+          "325",
+          "11",
+          "30",
+          "41"
+        ]
+      },
+      {
+        "id": "s05m-02",
+        "split": "development",
+        "category": "事实问答",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "6",
+          "109",
+          "111",
+          "20",
+          "44"
+        ],
+        "rerank_news_ids": [
+          "6",
+          "109",
+          "302",
+          "3",
+          "41"
+        ]
+      },
+      {
+        "id": "s05m-03",
+        "split": "test",
+        "category": "事实问答",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "8",
+          "300",
+          "167",
+          "340",
+          "308"
+        ],
+        "rerank_news_ids": [
+          "8",
+          "167",
+          "300",
+          "340",
+          "313"
+        ]
+      },
+      {
+        "id": "s05m-04",
+        "split": "test",
+        "category": "事实问答",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "11",
+          "133",
+          "30",
+          "3",
+          "41"
+        ],
+        "rerank_news_ids": [
+          "11",
+          "3",
+          "30",
+          "133",
+          "325"
+        ]
+      },
+      {
+        "id": "s05m-05",
+        "split": "test",
+        "category": "事实问答",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "14",
+          "104",
+          "309",
+          "246",
+          "41"
+        ],
+        "rerank_news_ids": [
+          "14",
+          "113",
+          "41",
+          "121",
+          "308"
+        ]
+      },
+      {
+        "id": "s05m-06",
+        "split": "test",
+        "category": "事实问答",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "19",
+          "32",
+          "135",
+          "2",
+          "36"
+        ],
+        "rerank_news_ids": [
+          "19",
+          "23",
+          "32",
+          "135",
+          "15"
+        ]
+      },
+      {
+        "id": "s05m-07",
+        "split": "test",
+        "category": "实体与数字",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "4",
+          "351",
+          "400",
+          "34",
+          "383"
+        ],
+        "rerank_news_ids": [
+          "4",
+          "351",
+          "15",
+          "377",
+          "401"
+        ]
+      },
+      {
+        "id": "s05m-08",
+        "split": "test",
+        "category": "实体与数字",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "13",
+          "195",
+          "34",
+          "81",
+          "137"
+        ],
+        "rerank_news_ids": [
+          "13",
+          "34",
+          "137",
+          "373",
+          "81"
+        ]
+      },
+      {
+        "id": "s05m-09",
+        "split": "development",
+        "category": "实体与数字",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "16",
+          "334",
+          "304",
+          "324",
+          "128"
+        ],
+        "rerank_news_ids": [
+          "16",
+          "28",
+          "131",
+          "151",
+          "128"
+        ]
+      },
+      {
+        "id": "s05m-10",
+        "split": "test",
+        "category": "实体与数字",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "20",
+          "102",
+          "4",
+          "122",
+          "395"
+        ],
+        "rerank_news_ids": [
+          "20",
+          "34",
+          "369",
+          "137",
+          "393"
+        ]
+      },
+      {
+        "id": "s05m-11",
+        "split": "development",
+        "category": "时间感知",
+        "mrr_delta": 0.5,
+        "ndcg_delta": 0.36907024642854247,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "32",
+          "2",
+          "135",
+          "134",
+          "31"
+        ],
+        "rerank_news_ids": [
+          "2",
+          "135",
+          "32",
+          "134",
+          "31"
+        ]
+      },
+      {
+        "id": "s05m-12",
+        "split": "test",
+        "category": "时间感知",
+        "mrr_delta": -0.5,
+        "ndcg_delta": -0.36907024642854247,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "7",
+          "130",
+          "9",
+          "50",
+          "2"
+        ],
+        "rerank_news_ids": [
+          "9",
+          "7",
+          "2",
+          "1",
+          "130"
+        ]
+      },
+      {
+        "id": "s05m-13",
+        "split": "development",
+        "category": "时间感知",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "9",
+          "7",
+          "164",
+          "2",
+          "132"
+        ],
+        "rerank_news_ids": [
+          "9",
+          "7",
+          "77",
+          "259",
+          "2"
+        ]
+      },
+      {
+        "id": "s05m-14",
+        "split": "development",
+        "category": "时间感知",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "102",
+          "115",
+          "20",
+          "14",
+          "112"
+        ],
+        "rerank_news_ids": [
+          "102",
+          "115",
+          "20",
+          "112",
+          "105"
+        ]
+      },
+      {
+        "id": "s05m-15",
+        "split": "test",
+        "category": "时间感知",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "106",
+          "109",
+          "25",
+          "30",
+          "266"
+        ],
+        "rerank_news_ids": [
+          "106",
+          "2",
+          "57",
+          "51",
+          "259"
+        ]
+      },
+      {
+        "id": "s05m-16",
+        "split": "development",
+        "category": "时间感知",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "118",
+          "129",
+          "49",
+          "5",
+          "36"
+        ],
+        "rerank_news_ids": [
+          "118",
+          "35",
+          "138",
+          "26",
+          "129"
+        ]
+      },
+      {
+        "id": "s05m-17",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "103",
+          "14",
+          "355",
+          "20",
+          "108"
+        ],
+        "rerank_news_ids": [
+          "103",
+          "355",
+          "14",
+          "180",
+          "165"
+        ]
+      },
+      {
+        "id": "s05m-18",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "104",
+          "133",
+          "30",
+          "171",
+          "6"
+        ],
+        "rerank_news_ids": [
+          "104",
+          "124",
+          "147",
+          "44",
+          "30"
+        ]
+      },
+      {
+        "id": "s05m-19",
+        "split": "development",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "105",
+          "124",
+          "147",
+          "44",
+          "108"
+        ],
+        "rerank_news_ids": [
+          "105",
+          "119",
+          "44",
+          "147",
+          "124"
+        ]
+      },
+      {
+        "id": "s05m-20",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "107",
+          "124",
+          "44",
+          "147",
+          "10"
+        ],
+        "rerank_news_ids": [
+          "107",
+          "124",
+          "44",
+          "147",
+          "349"
+        ]
+      },
+      {
+        "id": "s05m-21",
+        "split": "development",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "108",
+          "105",
+          "119",
+          "12",
+          "145"
+        ],
+        "rerank_news_ids": [
+          "108",
+          "388",
+          "105",
+          "172",
+          "119"
+        ]
+      },
+      {
+        "id": "s05m-22",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "110",
+          "102",
+          "125",
+          "14",
+          "148"
+        ],
+        "rerank_news_ids": [
+          "110",
+          "102",
+          "14",
+          "45",
+          "115"
+        ]
+      },
+      {
+        "id": "s05m-23",
+        "split": "development",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "111",
+          "6",
+          "270",
+          "109",
+          "297"
+        ],
+        "rerank_news_ids": [
+          "111",
+          "335",
+          "45",
+          "148",
+          "125"
+        ]
+      },
+      {
+        "id": "s05m-24",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "113",
+          "8",
+          "14",
+          "104",
+          "117"
+        ],
+        "rerank_news_ids": [
+          "113",
+          "28",
+          "8",
+          "300",
+          "24"
+        ]
+      },
+      {
+        "id": "s05m-25",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "117",
+          "8",
+          "300",
+          "313",
+          "320"
+        ],
+        "rerank_news_ids": [
+          "117",
+          "8",
+          "313",
+          "320",
+          "300"
+        ]
+      },
+      {
+        "id": "s05m-26",
+        "split": "test",
+        "category": "复杂语义",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "119",
+          "103",
+          "395",
+          "105",
+          "108"
+        ],
+        "rerank_news_ids": [
+          "119",
+          "395",
+          "68",
+          "105",
+          "356"
+        ]
+      },
+      {
+        "id": "s05m-27",
+        "split": "test",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "3",
+          "11",
+          "30",
+          "133",
+          "144"
+        ],
+        "rerank_news_ids": [
+          "3",
+          "11",
+          "325",
+          "30",
+          "133"
+        ]
+      },
+      {
+        "id": "s05m-28",
+        "split": "test",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": -0.08027921085181244,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "4",
+          "12",
+          "397",
+          "400",
+          "389"
+        ],
+        "rerank_news_ids": [
+          "4",
+          "351",
+          "12",
+          "397",
+          "15"
+        ]
+      },
+      {
+        "id": "s05m-29",
+        "split": "development",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "115",
+          "102",
+          "20",
+          "112",
+          "119"
+        ],
+        "rerank_news_ids": [
+          "115",
+          "102",
+          "112",
+          "20",
+          "72"
+        ]
+      },
+      {
+        "id": "s05m-30",
+        "split": "test",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "112",
+          "119",
+          "115",
+          "395",
+          "172"
+        ],
+        "rerank_news_ids": [
+          "112",
+          "119",
+          "395",
+          "115",
+          "20"
+        ]
+      },
+      {
+        "id": "s05m-31",
+        "split": "development",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "108",
+          "105",
+          "119",
+          "395",
+          "172"
+        ],
+        "rerank_news_ids": [
+          "105",
+          "108",
+          "388",
+          "395",
+          "119"
+        ]
+      },
+      {
+        "id": "s05m-32",
+        "split": "test",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "104",
+          "117",
+          "313",
+          "171",
+          "320"
+        ],
+        "rerank_news_ids": [
+          "104",
+          "117",
+          "313",
+          "320",
+          "8"
+        ]
+      },
+      {
+        "id": "s05m-33",
+        "split": "test",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": 0.0,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "106",
+          "110",
+          "51",
+          "109",
+          "286"
+        ],
+        "rerank_news_ids": [
+          "106",
+          "110",
+          "51",
+          "88",
+          "25"
+        ]
+      },
+      {
+        "id": "s05m-34",
+        "split": "test",
+        "category": "跨新闻",
+        "mrr_delta": 0.0,
+        "ndcg_delta": -0.04250547381013836,
+        "recall_delta": 0.0,
+        "hybrid_news_ids": [
+          "107",
+          "44",
+          "124",
+          "147",
+          "3"
+        ],
+        "rerank_news_ids": [
+          "124",
+          "44",
+          "147",
+          "107",
+          "349"
+        ]
+      }
+    ]
+  }
+}

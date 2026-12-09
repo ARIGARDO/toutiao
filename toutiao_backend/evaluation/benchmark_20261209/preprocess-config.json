@@ -1,0 +1,1 @@
+{"python": "3.12.13", "platform": "macOS-15.6-arm64-arm-64bit", "repeats": 30, "warmups": 3, "tokenizer": "BAAI/bge-large-zh-v1.5 local tokenizer", "input_chars_per_document": 427, "scales": [1, 5, 20]}

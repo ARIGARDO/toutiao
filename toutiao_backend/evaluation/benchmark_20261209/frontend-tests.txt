@@ -1,0 +1,23 @@
+✔ late history from old selection cannot replace current session (33.938833ms)
+✔ leaving during delayed creation prevents generation (3.766083ms)
+✔ identity change clears history and fences old responses (3.787417ms)
+✔ history arriving after send starts cannot erase new message (4.676333ms)
+✔ delete in flight blocks send (1.612166ms)
+✔ unknown delete outcome clears selected session (1.695333ms)
+✔ agent mode sends mode and renders tool events without reasoning (3.2055ms)
+✔ default mode is auto (1.702583ms)
+✔ decodes UTF-8 and CRLF across arbitrary chunks once (10.903708ms)
+✔ requires a terminal frame and rejects further events (1.102625ms)
+✔ separates a collapsed numbered summary and its final note (16.290667ms)
+✔ keeps fenced and inline code and regular prose unchanged (0.298292ms)
+✔ separates ordinary numbered news entries without altering decimals (0.257209ms)
+✔ leaves isolated versions and nonsequential numeric references alone (0.05825ms)
+✔ repairs compact markdown headings and separates bold section titles (0.140208ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 207.754

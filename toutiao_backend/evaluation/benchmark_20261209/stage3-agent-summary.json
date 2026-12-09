@@ -1,0 +1,482 @@
+{
+  "advanced_rag": {
+    "all": {
+      "planned": 40,
+      "recorded": 40,
+      "unrecorded": 0,
+      "success": 21,
+      "success_rate_all_planned": 0.525,
+      "statuses": {
+        "complete": 13,
+        "partial": 11,
+        "clarification_required": 2,
+        "skipped": 14
+      },
+      "latency_seconds": {
+        "n": 26,
+        "mean": 8.86603500646183,
+        "p50": 7.89787747948867,
+        "p95": 19.220491332991514
+      },
+      "llm_calls": 52,
+      "usage_complete_tasks": 26,
+      "input_tokens_known": 56488,
+      "output_tokens_known": 21330,
+      "budget_present_tasks": 0,
+      "tool_calls_known": 0,
+      "decisions_known": 0,
+      "errors": {}
+    },
+    "categories": {
+      "single_tool": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 9,
+        "success_rate_all_planned": 0.9,
+        "statuses": {
+          "complete": 6,
+          "partial": 3,
+          "clarification_required": 1
+        },
+        "latency_seconds": {
+          "n": 10,
+          "mean": 5.433104775102402,
+          "p50": 5.184086104505695,
+          "p95": 8.868570958002238
+        },
+        "llm_calls": 21,
+        "usage_complete_tasks": 10,
+        "input_tokens_known": 21456,
+        "output_tokens_known": 4368,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      },
+      "multi_tool": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 8,
+        "success_rate_all_planned": 0.8,
+        "statuses": {
+          "partial": 4,
+          "complete": 6
+        },
+        "latency_seconds": {
+          "n": 10,
+          "mean": 8.980805437499658,
+          "p50": 9.2381210415042,
+          "p95": 10.959353124999325
+        },
+        "llm_calls": 20,
+        "usage_complete_tasks": 10,
+        "input_tokens_known": 22677,
+        "output_tokens_known": 8453,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      },
+      "cross_news": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 4,
+        "success_rate_all_planned": 0.4,
+        "statuses": {
+          "partial": 4,
+          "clarification_required": 1,
+          "complete": 1,
+          "skipped": 4
+        },
+        "latency_seconds": {
+          "n": 6,
+          "mean": 14.396301340331169,
+          "p50": 14.181768770991766,
+          "p95": 20.20728066599986
+        },
+        "llm_calls": 11,
+        "usage_complete_tasks": 6,
+        "input_tokens_known": 12355,
+        "output_tokens_known": 8509,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      },
+      "stats": {
+        "planned": 5,
+        "recorded": 5,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "skipped": 5
+        },
+        "latency_seconds": null,
+        "llm_calls": 0,
+        "usage_complete_tasks": 0,
+        "input_tokens_known": 0,
+        "output_tokens_known": 0,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      },
+      "edge": {
+        "planned": 5,
+        "recorded": 5,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "skipped": 5
+        },
+        "latency_seconds": null,
+        "llm_calls": 0,
+        "usage_complete_tasks": 0,
+        "input_tokens_known": 0,
+        "output_tokens_known": 0,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      }
+    }
+  },
+  "react_no_router": {
+    "all": {
+      "planned": 40,
+      "recorded": 40,
+      "unrecorded": 0,
+      "success": 19,
+      "success_rate_all_planned": 0.475,
+      "statuses": {
+        "complete": 16,
+        "partial": 4,
+        "service_error": 6,
+        "skipped": 14
+      },
+      "latency_seconds": {
+        "n": 26,
+        "mean": 12.454995835000704,
+        "p50": 12.229093646004912,
+        "p95": 18.646194874992943
+      },
+      "llm_calls": 131,
+      "usage_complete_tasks": 26,
+      "input_tokens_known": 141316,
+      "output_tokens_known": 27878,
+      "budget_present_tasks": 26,
+      "tool_calls_known": 66,
+      "decisions_known": 106,
+      "errors": {
+        "service_error": 6
+      }
+    },
+    "categories": {
+      "single_tool": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 10,
+        "success_rate_all_planned": 1.0,
+        "statuses": {
+          "complete": 9,
+          "partial": 1
+        },
+        "latency_seconds": {
+          "n": 10,
+          "mean": 9.48763986690319,
+          "p50": 9.139199250501406,
+          "p95": 12.71171441700426
+        },
+        "llm_calls": 54,
+        "usage_complete_tasks": 10,
+        "input_tokens_known": 56198,
+        "output_tokens_known": 7436,
+        "budget_present_tasks": 10,
+        "tool_calls_known": 21,
+        "decisions_known": 41,
+        "errors": {}
+      },
+      "multi_tool": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 9,
+        "success_rate_all_planned": 0.9,
+        "statuses": {
+          "complete": 7,
+          "partial": 3
+        },
+        "latency_seconds": {
+          "n": 10,
+          "mean": 13.99128438319749,
+          "p50": 13.018861436998122,
+          "p95": 18.646194874992943
+        },
+        "llm_calls": 51,
+        "usage_complete_tasks": 10,
+        "input_tokens_known": 58223,
+        "output_tokens_known": 12141,
+        "budget_present_tasks": 10,
+        "tool_calls_known": 21,
+        "decisions_known": 41,
+        "errors": {}
+      },
+      "cross_news": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "service_error": 6,
+          "skipped": 4
+        },
+        "latency_seconds": {
+          "n": 6,
+          "mean": 14.840108201501911,
+          "p50": 14.898037146005663,
+          "p95": 19.62349087499024
+        },
+        "llm_calls": 26,
+        "usage_complete_tasks": 6,
+        "input_tokens_known": 26895,
+        "output_tokens_known": 8301,
+        "budget_present_tasks": 6,
+        "tool_calls_known": 24,
+        "decisions_known": 24,
+        "errors": {
+          "service_error": 6
+        }
+      },
+      "stats": {
+        "planned": 5,
+        "recorded": 5,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "skipped": 5
+        },
+        "latency_seconds": null,
+        "llm_calls": 0,
+        "usage_complete_tasks": 0,
+        "input_tokens_known": 0,
+        "output_tokens_known": 0,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      },
+      "edge": {
+        "planned": 5,
+        "recorded": 5,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "skipped": 5
+        },
+        "latency_seconds": null,
+        "llm_calls": 0,
+        "usage_complete_tasks": 0,
+        "input_tokens_known": 0,
+        "output_tokens_known": 0,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      }
+    }
+  },
+  "router_react": {
+    "all": {
+      "planned": 40,
+      "recorded": 40,
+      "unrecorded": 0,
+      "success": 16,
+      "success_rate_all_planned": 0.4,
+      "statuses": {
+        "complete": 15,
+        "partial": 3,
+        "service_error": 8,
+        "exception": 1,
+        "skipped": 13
+      },
+      "latency_seconds": {
+        "n": 27,
+        "mean": 10.777287617222303,
+        "p50": 11.167004250004538,
+        "p95": 18.476836041008937
+      },
+      "llm_calls": 107,
+      "usage_complete_tasks": 26,
+      "input_tokens_known": 115122,
+      "output_tokens_known": 25496,
+      "budget_present_tasks": 20,
+      "tool_calls_known": 54,
+      "decisions_known": 79,
+      "errors": {
+        "service_error": 7,
+        "LLMError": 1
+      }
+    },
+    "categories": {
+      "single_tool": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 9,
+        "success_rate_all_planned": 0.9,
+        "statuses": {
+          "complete": 8,
+          "partial": 1,
+          "service_error": 1
+        },
+        "latency_seconds": {
+          "n": 10,
+          "mean": 6.7184416957970825,
+          "p50": 5.349202541496197,
+          "p95": 12.244419208000181
+        },
+        "llm_calls": 32,
+        "usage_complete_tasks": 10,
+        "input_tokens_known": 33240,
+        "output_tokens_known": 5600,
+        "budget_present_tasks": 4,
+        "tool_calls_known": 9,
+        "decisions_known": 15,
+        "errors": {}
+      },
+      "multi_tool": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 7,
+        "success_rate_all_planned": 0.7,
+        "statuses": {
+          "complete": 7,
+          "service_error": 1,
+          "partial": 2
+        },
+        "latency_seconds": {
+          "n": 10,
+          "mean": 13.746498962402985,
+          "p50": 12.836261687007209,
+          "p95": 20.603768291999586
+        },
+        "llm_calls": 49,
+        "usage_complete_tasks": 10,
+        "input_tokens_known": 55176,
+        "output_tokens_known": 11836,
+        "budget_present_tasks": 10,
+        "tool_calls_known": 21,
+        "decisions_known": 40,
+        "errors": {
+          "service_error": 1
+        }
+      },
+      "cross_news": {
+        "planned": 10,
+        "recorded": 10,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "service_error": 6,
+          "exception": 1,
+          "skipped": 3
+        },
+        "latency_seconds": {
+          "n": 7,
+          "mean": 12.333908440428786,
+          "p50": 13.063173749993439,
+          "p95": 18.476836041008937
+        },
+        "llm_calls": 26,
+        "usage_complete_tasks": 6,
+        "input_tokens_known": 26706,
+        "output_tokens_known": 8060,
+        "budget_present_tasks": 6,
+        "tool_calls_known": 24,
+        "decisions_known": 24,
+        "errors": {
+          "service_error": 6,
+          "LLMError": 1
+        }
+      },
+      "stats": {
+        "planned": 5,
+        "recorded": 5,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "skipped": 5
+        },
+        "latency_seconds": null,
+        "llm_calls": 0,
+        "usage_complete_tasks": 0,
+        "input_tokens_known": 0,
+        "output_tokens_known": 0,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      },
+      "edge": {
+        "planned": 5,
+        "recorded": 5,
+        "unrecorded": 0,
+        "success": 0,
+        "success_rate_all_planned": 0.0,
+        "statuses": {
+          "skipped": 5
+        },
+        "latency_seconds": null,
+        "llm_calls": 0,
+        "usage_complete_tasks": 0,
+        "input_tokens_known": 0,
+        "output_tokens_known": 0,
+        "budget_present_tasks": 0,
+        "tool_calls_known": 0,
+        "decisions_known": 0,
+        "errors": {}
+      }
+    }
+  },
+  "common_valid": {
+    "n": 18,
+    "ids": [
+      "s07-01",
+      "s07-02",
+      "s07-03",
+      "s07-04",
+      "s07-05",
+      "s07-06",
+      "s07-08",
+      "s07-09",
+      "s07-10",
+      "s07-11",
+      "s07-12",
+      "s07-13",
+      "s07-15",
+      "s07-16",
+      "s07-17",
+      "s07-18",
+      "s07-19",
+      "s07-20"
+    ],
+    "successes": {
+      "advanced_rag": 16,
+      "react_no_router": 17,
+      "router_react": 16
+    },
+    "note": "selection on service completion, not main task denominator"
+  }
+}

@@ -1,0 +1,45 @@
+/Users/arigardo/Desktop/toutiao/toutiao_backend/services/rag/search.py:173: FutureWarning: Legacy reranker path is deprecated; add reranker_path to index JSON
+  resolved_reranker = resolve_reranker_path(config, reranker_path)
+Loading weights:   0%|          | 0/391 [00:00<?, ?it/s]Loading weights: 100%|██████████| 391/391 [00:00<00:00, 23347.47it/s]
+Loading weights:   0%|          | 0/201 [00:00<?, ?it/s]Loading weights: 100%|██████████| 201/201 [00:00<00:00, 11380.95it/s]
+{"completed_round": -1, "warmup": true}
+{"completed_round": 0, "warmup": false}
+{"completed_round": 1, "warmup": false}
+{"completed_round": 2, "warmup": false}
+{"completed_round": 3, "warmup": false}
+{"completed_round": 4, "warmup": false}
+{"completed_round": 5, "warmup": false}
+{"completed_round": 6, "warmup": false}
+{"completed_round": 7, "warmup": false}
+{"completed_round": 8, "warmup": false}
+{"completed_round": 9, "warmup": false}
+{"completed_round": 10, "warmup": false}
+{"completed_round": 11, "warmup": false}
+{"completed_round": 12, "warmup": false}
+{"completed_round": 13, "warmup": false}
+{"completed_round": 14, "warmup": false}
+{"completed_round": 15, "warmup": false}
+{"completed_round": 16, "warmup": false}
+{"completed_round": 17, "warmup": false}
+{"completed_round": 18, "warmup": false}
+{"completed_round": 19, "warmup": false}
+{"completed_round": 20, "warmup": false}
+{"completed_round": 21, "warmup": false}
+{"completed_round": 22, "warmup": false}
+{"completed_round": 23, "warmup": false}
+{"completed_round": 24, "warmup": false}
+{"completed_round": 25, "warmup": false}
+{"completed_round": 26, "warmup": false}
+{"completed_round": 27, "warmup": false}
+{"completed_round": 28, "warmup": false}
+{"completed_round": 29, "warmup": false}
+{"completed_round": 30, "warmup": false}
+{"completed_round": 31, "warmup": false}
+{"completed_round": 32, "warmup": false}
+{"completed_round": 33, "warmup": false}
+{"completed_round": 34, "warmup": false}
+{"completed_round": 35, "warmup": false}
+{"completed_round": 36, "warmup": false}
+{"completed_round": 37, "warmup": false}
+{"completed_round": 38, "warmup": false}
+{"completed_round": 39, "warmup": false}

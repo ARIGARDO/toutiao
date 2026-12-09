@@ -1,0 +1,25 @@
+{
+  "auxiliary_comparisons": 98,
+  "auxiliary_mismatches": 0,
+  "baseline_sha256": "a1cf0ec50b2e449d92bb95adbee88a7d63a6819911a02baa5d6eedf66b89c8d2",
+  "current_sha256": "e16385e751d1d9f1ad0498b20ae158b61f1ae7e856ebb881d7e8fcb617bda93d",
+  "dataset_sha256": "f3db381666e34c79116a144f7d75a9b93f4577ed372efe6f50dbd592275f709d",
+  "draft_sha256": "3cf37443961b030d090bc0e282039f86eb590f4c5ffe88e4d3188d47719b850e",
+  "unchanged_full_original_logic_except_main_guard": true,
+  "direct_reuse": "scripts.run_agent_eval.fact_hit",
+  "cases": 40,
+  "differential_comparisons": 378,
+  "differential_mismatches": 0,
+  "historical_replay": {
+    "rows": 98,
+    "recorded_agree": 88,
+    "stats_unverifiable_without_original_snapshot": 10
+  },
+  "history_disagreements": [],
+  "limitations": [
+    "historical answer fields truncated to 600 characters",
+    "stats original snapshot values not independently reconstructed",
+    "other evaluation fields are not part of the success-block differential",
+    "stored historical labels are not independent human judgments"
+  ]
+}

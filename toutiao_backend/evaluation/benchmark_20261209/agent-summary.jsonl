@@ -1,0 +1,3 @@
+{"method": "advanced_rag", "paired_n": 15, "success": 11, "latency_n": 15, "mean_s": 6.397333333333333, "median_s": 3.95, "p95_s": 23.84, "budget_present": 2}
+{"method": "react_no_router", "paired_n": 15, "success": 9, "latency_n": 15, "mean_s": 23.744, "median_s": 26.5, "p95_s": 41.69, "budget_present": 15}
+{"method": "router_react", "paired_n": 15, "success": 12, "latency_n": 15, "mean_s": 6.718, "median_s": 5.04, "p95_s": 17.01, "budget_present": 2}

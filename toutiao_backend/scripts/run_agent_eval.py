@@ -160,4 +160,5 @@ async def main():
     print(json.dumps(summary, ensure_ascii=False))
     budget.close(); await engine.dispose()
 
-asyncio.run(main())
+if __name__ == '__main__':
+    asyncio.run(main())

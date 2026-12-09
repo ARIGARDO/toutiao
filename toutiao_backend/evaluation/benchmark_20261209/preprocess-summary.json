@@ -1,0 +1,61 @@
+{
+  "preprocess": {
+    "1": {
+      "latency_ms": {
+        "n": 30,
+        "mean": 12.841641698711706,
+        "median": 11.921582998184022,
+        "p95_nearest_rank": 20.36075000069104
+      },
+      "python_peak_bytes": {
+        "n": 30,
+        "mean": 49082.666666666664,
+        "median": 49072.0,
+        "p95_nearest_rank": 49136
+      },
+      "failures": 0,
+      "chunks": [
+        2
+      ],
+      "mean_docs_per_second": 77.87166341047512
+    },
+    "5": {
+      "latency_ms": {
+        "n": 30,
+        "mean": 56.87120690029891,
+        "median": 56.57360450277338,
+        "p95_nearest_rank": 58.31125000258908
+      },
+      "python_peak_bytes": {
+        "n": 30,
+        "mean": 49800,
+        "median": 49800.0,
+        "p95_nearest_rank": 49800
+      },
+      "failures": 0,
+      "chunks": [
+        10
+      ],
+      "mean_docs_per_second": 87.91795132404198
+    },
+    "20": {
+      "latency_ms": {
+        "n": 30,
+        "mean": 235.72093890058264,
+        "median": 229.69972949795192,
+        "p95_nearest_rank": 307.84262499946635
+      },
+      "python_peak_bytes": {
+        "n": 30,
+        "mean": 49800,
+        "median": 49800.0,
+        "p95_nearest_rank": 49800
+      },
+      "failures": 0,
+      "chunks": [
+        40
+      ],
+      "mean_docs_per_second": 84.84609001339153
+    }
+  }
+}
